@@ -1,0 +1,26 @@
+# Go
+jotmap
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Node / UI
+ui/node_modules/
+ui/dist/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.local
+
+*.md
+topology_*
+.claude

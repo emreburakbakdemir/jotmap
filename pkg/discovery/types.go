@@ -1,0 +1,136 @@
+package discovery
+
+// GCPDiscovery holds the project context and accumulates results.
+type GCPDiscovery struct {
+	ProjectID string
+	raw       rawTopology
+}
+
+// rawTopology holds flat discovery results before embedding.
+type rawTopology struct {
+	ProjectID       string
+	LoadBalancers   []LoadBalancer
+	BackendServices []BackendService
+	InstanceGroups  []InstanceGroup
+	Instances       []Instance
+	HealthChecks    []HealthCheck
+}
+
+// Topology is the top-level output structure.
+// Load balancers contain the full nested hierarchy (instance groups → instances + health checks).
+// Backend services are listed separately with lightweight group references.
+// Top-level arrays provide a flat inventory of all discovered resources.
+type Topology struct {
+	ProjectID       string                   `json:"project_id"`
+	LoadBalancers   []EmbeddedLoadBalancer   `json:"load_balancers"`
+	BackendServices []EmbeddedBackendService `json:"backend_services"`
+	InstanceGroups  []EmbeddedInstanceGroup  `json:"instance_groups"`
+	Instances       []Instance               `json:"instances"`
+	HealthChecks    []HealthCheck            `json:"health_checks"`
+}
+
+// Raw types (used during discovery)
+
+type LoadBalancer struct {
+	Name                string   `json:"name"`
+	ID                  uint64   `json:"id"`
+	IPAddress           *string  `json:"ip_address"`
+	Target              *string  `json:"target"`
+	BackendService      *string  `json:"backend_service"`
+	Type                string   `json:"type"`
+	Region              string   `json:"region,omitempty"`
+	BackendServiceNames []string `json:"backend_service_names"`
+	HealthChecks        []string `json:"health_checks"`
+}
+
+type BackendService struct {
+	Name     string         `json:"name"`
+	ID       uint64         `json:"id"`
+	Protocol string         `json:"protocol"`
+	Type     string         `json:"type"`
+	Region   string         `json:"region,omitempty"`
+	Backends []BackendEntry `json:"backends"`
+}
+
+type BackendEntry struct {
+	Group string `json:"group"`
+}
+
+type InstanceGroup struct {
+	Name       string   `json:"name"`
+	ID         uint64   `json:"id"`
+	Zone       string   `json:"zone"`
+	Type       string   `json:"type"`
+	TargetSize *int32   `json:"target_size,omitempty"` // Only for managed groups
+	Size       *int32   `json:"size,omitempty"`	// Only for unmanaged groups
+	Instances  []string `json:"instances"`
+}
+
+type Instance struct {
+	Name        string  `json:"name"`
+	ID          uint64  `json:"id"`
+	Zone        string  `json:"zone"`
+	MachineType *string `json:"machine_type"`
+	Status      string  `json:"status"`
+}
+
+type HealthCheck struct {
+	Name               string  `json:"name"`
+	ID                 uint64  `json:"id"`
+	Type               string  `json:"type"`
+	Region             string  `json:"region,omitempty"`
+	Protocol           *string `json:"protocol"`
+	Port               *int32  `json:"port"`
+	RequestPath        *string `json:"request_path"`
+	CheckIntervalSec   *int32  `json:"check_interval_sec"`
+	TimeoutSec         *int32  `json:"timeout_sec"`
+	HealthyThreshold   *int32  `json:"healthy_threshold"`
+	UnhealthyThreshold *int32  `json:"unhealthy_threshold"`
+}
+
+// Embedded types (used in final output with inline children)
+
+// EmbeddedInstanceGroup contains full Instance objects inline.
+type EmbeddedInstanceGroup struct {
+	Name       string     `json:"name"`
+	ID         uint64     `json:"id"`
+	Zone       string     `json:"zone"`
+	Type       string     `json:"type"`
+	TargetSize *int32     `json:"target_size,omitempty"`
+	Size       *int32     `json:"size,omitempty"`
+	Instances  []Instance `json:"instances"`
+}
+
+// EmbeddedBackendEntry contains a full instance group with inline instances.
+type EmbeddedBackendEntry struct {
+	Group EmbeddedInstanceGroup `json:"group"`
+}
+
+// EmbeddedBackendService lists its backend instance groups with full inline instances.
+type EmbeddedBackendService struct {
+	Name     string                 `json:"name"`
+	ID       uint64                 `json:"id"`
+	Protocol string                 `json:"protocol"`
+	Type     string                 `json:"type"`
+	Region   string                 `json:"region,omitempty"`
+	Backends []EmbeddedBackendEntry `json:"backends"`
+}
+
+// EmbeddedLoadBalancer contains the full nested hierarchy:
+// backend services (with full instance groups and instances), and health checks inline.
+type EmbeddedLoadBalancer struct {
+	Name            string                   `json:"name"`
+	ID              uint64                   `json:"id"`
+	IPAddress       *string                  `json:"ip_address"`
+	Target          *string                  `json:"target"`
+	Type            string                   `json:"type"`
+	Region          string                   `json:"region,omitempty"`
+	BackendServices []EmbeddedBackendService `json:"backend_services"`
+	HealthChecks    []HealthCheck            `json:"health_checks"`
+}
+
+// BackendServiceDetails is used internally by the resolver.
+type BackendServiceDetails struct {
+	BackendServices []string
+	HealthChecks    []string
+}
