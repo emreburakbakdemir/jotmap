@@ -16,20 +16,27 @@ export function useTopology(project: string): UseTopologyResult {
         setLoading(true);
         setError(null);
 
-        fetch(`/data/topology_${project}.json`)
-            .then(res => {
+        const url = `/data/topology_${project}.json`;
+
+        async function load(initial = false) {
+            try {
+                const res = await fetch(url, { cache: 'no-store' });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                return res.json();
-            })
-            .then((data: Topology) => {
+                const data: Topology = await res.json();
                 setTopology(data);
-                setLoading(false);
-            })
-            .catch(err => {
-                setError(err.message);
-                setLoading(false);
-            });
+                setError(null);
+            } catch (err) {
+                setError((err as Error).message);
+            } finally {
+                if (initial) setLoading(false);
+            }
+        }
+
+        load(true);
+
+        const interval = setInterval(() => load(false), 5000);
+        return () => clearInterval(interval);
     }, [project]);
 
-    return {topology, loading, error};
+    return { topology, loading, error };
 }

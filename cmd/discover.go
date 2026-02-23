@@ -47,6 +47,9 @@ var discoverCmd = &cobra.Command{
 		if err := os.WriteFile(outputFile, data, 0644); err != nil {
 			return fmt.Errorf("failed to write output file: %w", err)
 		}
+		if err := os.WriteFile(fmt.Sprintf("ui/public/data/topology_%s.json", projectID), data, 0644); err != nil {
+			return fmt.Errorf("failed to write output file: %w", err)
+		}
 
 		fmt.Println("\n============================================================")
 		fmt.Printf("Topology saved to: %s\n", outputFile)
