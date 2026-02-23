@@ -3,7 +3,8 @@ import type { Topology, EmbeddedLoadBalancer } from '../types/topology';
 import type { VisibleTypes, VisibleStatuses } from './Sidebar';
 import type { SelectedResource, ResourceType } from './DetailPanel';
 import { ResourceRow } from './ResourceRow';
-import { NODE_COLORS } from '../utils/constants';
+import { NODE_COLORS, THEME } from '../utils/constants';
+import { useTheme } from '../utils/theme';
 
 interface Props {
   topology: Topology;
@@ -44,11 +45,12 @@ function isSelected(selected: SelectedResource | null, type: string, id: number)
 
 function SectionHeader({
   icon, label, color, count, total, collapsed,
-  onToggle,
+  onToggle, t,
 }: {
   icon: string; label: string; color: string;
   count: number; total: number; collapsed: boolean;
   onToggle: () => void;
+  t: typeof THEME.light;
 }) {
   return (
     <div
@@ -56,35 +58,37 @@ function SectionHeader({
       style={{
         display: 'flex', alignItems: 'center', gap: 8,
         padding: '10px 16px', cursor: 'pointer',
-        background: '#ffffff', borderBottom: '1px solid #e2e8f0',
+        background: t.bg, borderBottom: `1px solid ${t.border}`,
         position: 'sticky', top: 0, zIndex: 2, userSelect: 'none',
       }}
     >
       <span style={{ color, fontSize: 13 }}>{icon}</span>
-      <span style={{ fontWeight: 700, fontSize: 12, color: '#0f172a', flex: 1 }}>{label}</span>
+      <span style={{ fontWeight: 700, fontSize: 12, color: t.textPrimary, flex: 1 }}>{label}</span>
       <span style={{
         fontSize: 11, color, background: `${color}15`,
         padding: '1px 8px', borderRadius: 10, fontWeight: 600,
       }}>
         {count !== total ? `${count} / ${total}` : total}
       </span>
-      <span style={{ color: '#cbd5e1', fontSize: 10, marginLeft: 4 }}>
+      <span style={{ color: t.textMuted, fontSize: 10, marginLeft: 4 }}>
         {collapsed ? '▶' : '▼'}
       </span>
     </div>
   );
 }
 
-function toggleBtnStyle(color: string): React.CSSProperties {
+function toggleBtnStyle(color: string, borderColor: string): React.CSSProperties {
   return {
     background: 'none', border: 'none',
-    borderRight: '1px solid #f1f5f9',
+    borderRight: `1px solid ${borderColor}`,
     padding: '0 8px', cursor: 'pointer',
     color, fontSize: 9, flexShrink: 0,
   };
 }
 
 export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuses, selected, onSelect }: Props) {
+  const { isDark } = useTheme();
+  const t = isDark ? THEME.dark : THEME.light;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
 
@@ -146,27 +150,28 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
     setOpenIds(prev => new Set([...prev, ...toOpen]));
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const noMatch = <div style={{ padding: '12px 16px', fontSize: 11, color: t.textMuted }}>No matches</div>;
+
   return (
-    <div style={{ flex: 1, height: '100vh', overflowY: 'auto', background: '#f8fafc', fontFamily: 'monospace' }}>
+    <div style={{ flex: 1, height: '100vh', overflowY: 'auto', background: t.surface, fontFamily: 'monospace' }}>
 
       {/* ── 1. LOAD BALANCERS (nested tree) ── */}
       {visibleTypes.lb && <>
         <SectionHeader
           icon="⬡" label="Load Balancers" color={NODE_COLORS.lb}
           count={visibleLbs.length} total={topology.load_balancers.length}
-          collapsed={!!collapsed['lb']} onToggle={() => toggleSection('lb')}
+          collapsed={!!collapsed['lb']} onToggle={() => toggleSection('lb')} t={t}
         />
         {!collapsed['lb'] && (
           <div>
-            {visibleLbs.length === 0
-              ? <div style={{ padding: '12px 16px', fontSize: 11, color: '#94a3b8' }}>No matches</div>
+            {visibleLbs.length === 0 ? noMatch
               : visibleLbs.map(lb => {
                 const lbId = `lb-${lb.name}`;
                 const lbOpen = isOpen(lbId);
                 return (
-                  <div key={lb.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <div key={lb.id} style={{ borderBottom: `1px solid ${t.border}` }}>
                     <div style={{ display: 'flex', alignItems: 'stretch' }}>
-                      <button onClick={e => toggleChildren(lbId, e)} style={toggleBtnStyle(lbOpen ? NODE_COLORS.lb : '#cbd5e1')}>
+                      <button onClick={e => toggleChildren(lbId, e)} style={toggleBtnStyle(lbOpen ? NODE_COLORS.lb : t.textMuted, t.border)}>
                         {lbOpen ? '▼' : '▶'}
                       </button>
                       <div style={{ flex: 1 }}>
@@ -184,7 +189,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                           return (
                             <div key={bs.id}>
                               <div style={{ display: 'flex', alignItems: 'stretch' }}>
-                                <button onClick={e => toggleChildren(bsId, e)} style={toggleBtnStyle(bsOpen ? NODE_COLORS.backendService : '#cbd5e1')}>
+                                <button onClick={e => toggleChildren(bsId, e)} style={toggleBtnStyle(bsOpen ? NODE_COLORS.backendService : t.textMuted, t.border)}>
                                   {bsOpen ? '▼' : '▶'}
                                 </button>
                                 <div style={{ flex: 1 }}>
@@ -205,7 +210,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                     return (
                                       <div key={ig.id}>
                                         <div style={{ display: 'flex', alignItems: 'stretch' }}>
-                                          <button onClick={e => toggleChildren(igId, e)} style={toggleBtnStyle(igOpen ? NODE_COLORS.instanceGroup : '#cbd5e1')}>
+                                          <button onClick={e => toggleChildren(igId, e)} style={toggleBtnStyle(igOpen ? NODE_COLORS.instanceGroup : t.textMuted, t.border)}>
                                             {igOpen ? '▼' : '▶'}
                                           </button>
                                           <div style={{ flex: 1 }}>
@@ -215,9 +220,9 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                           </div>
                                         </div>
                                         {igOpen && (
-                                          <div style={{ borderLeft: '2px solid #f1f5f9', marginLeft: 24 }}>
+                                          <div style={{ borderLeft: `2px solid ${t.border}`, marginLeft: 24 }}>
                                             {filteredVms.length === 0
-                                              ? <div style={{ padding: '6px 16px 6px 76px', fontSize: 11, color: '#94a3b8' }}>No instances match status filter</div>
+                                              ? <div style={{ padding: '6px 16px 6px 76px', fontSize: 11, color: t.textMuted }}>No instances match status filter</div>
                                               : filteredVms.map(vm => (
                                                 <ResourceRow key={vm.id} type="instance" data={vm} indent={3}
                                                   selected={isSelected(selected, 'instance', vm.id)}
@@ -253,12 +258,11 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
         <SectionHeader
           icon="◆" label="Backend Services" color={NODE_COLORS.backendService}
           count={visibleBs.length} total={topology.backend_services.length}
-          collapsed={!!collapsed['bs']} onToggle={() => toggleSection('bs')}
+          collapsed={!!collapsed['bs']} onToggle={() => toggleSection('bs')} t={t}
         />
         {!collapsed['bs'] && (
           <div>
-            {visibleBs.length === 0
-              ? <div style={{ padding: '12px 16px', fontSize: 11, color: '#94a3b8' }}>No matches</div>
+            {visibleBs.length === 0 ? noMatch
               : visibleBs.map(bs => (
                 <ResourceRow key={bs.id} type="backendService" data={bs}
                   selected={isSelected(selected, 'backendService', bs.id)}
@@ -273,12 +277,11 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
         <SectionHeader
           icon="▣" label="Instance Groups" color={NODE_COLORS.instanceGroup}
           count={visibleIg.length} total={topology.instance_groups.length}
-          collapsed={!!collapsed['ig']} onToggle={() => toggleSection('ig')}
+          collapsed={!!collapsed['ig']} onToggle={() => toggleSection('ig')} t={t}
         />
         {!collapsed['ig'] && (
           <div>
-            {visibleIg.length === 0
-              ? <div style={{ padding: '12px 16px', fontSize: 11, color: '#94a3b8' }}>No matches</div>
+            {visibleIg.length === 0 ? noMatch
               : visibleIg.map(ig => (
                 <ResourceRow key={ig.id} type="instanceGroup" data={ig}
                   selected={isSelected(selected, 'instanceGroup', ig.id)}
@@ -293,12 +296,11 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
         <SectionHeader
           icon="●" label="Instances" color="#64748b"
           count={visibleVms.length} total={topology.instances.length}
-          collapsed={!!collapsed['vm']} onToggle={() => toggleSection('vm')}
+          collapsed={!!collapsed['vm']} onToggle={() => toggleSection('vm')} t={t}
         />
         {!collapsed['vm'] && (
           <div>
-            {visibleVms.length === 0
-              ? <div style={{ padding: '12px 16px', fontSize: 11, color: '#94a3b8' }}>No matches</div>
+            {visibleVms.length === 0 ? noMatch
               : visibleVms.map(vm => (
                 <ResourceRow key={vm.id} type="instance" data={vm}
                   selected={isSelected(selected, 'instance', vm.id)}
@@ -313,12 +315,11 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
         <SectionHeader
           icon="♥" label="Health Checks" color={NODE_COLORS.healthCheck}
           count={visibleHcs.length} total={topology.health_checks.length}
-          collapsed={!!collapsed['hc']} onToggle={() => toggleSection('hc')}
+          collapsed={!!collapsed['hc']} onToggle={() => toggleSection('hc')} t={t}
         />
         {!collapsed['hc'] && (
           <div>
-            {visibleHcs.length === 0
-              ? <div style={{ padding: '12px 16px', fontSize: 11, color: '#94a3b8' }}>No matches</div>
+            {visibleHcs.length === 0 ? noMatch
               : visibleHcs.map(hc => (
                 <ResourceRow key={hc.id} type="healthCheck" data={hc}
                   selected={isSelected(selected, 'healthCheck', hc.id)}

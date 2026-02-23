@@ -1,5 +1,6 @@
 import type { Topology } from '../types/topology';
-import { NODE_COLORS, STATUS_COLORS } from '../utils/constants';
+import { NODE_COLORS, STATUS_COLORS, THEME } from '../utils/constants';
+import { useTheme } from '../utils/theme';
 
 const AVAILABLE_PROJECTS = ['jotform-rds'];
 
@@ -54,6 +55,9 @@ export function Sidebar({
   visibleStatuses,
   onVisibleStatusesChange,
 }: Props) {
+  const { isDark, toggleDark } = useTheme();
+  const t = isDark ? THEME.dark : THEME.light;
+
   const counts = {
     loadBalancers:   topology.load_balancers.length,
     backendServices: topology.backend_services.length,
@@ -66,8 +70,8 @@ export function Sidebar({
     <div style={{
       width: 240,
       height: '100vh',
-      background: '#ffffff',
-      borderRight: '1px solid #e2e8f0',
+      background: t.bg,
+      borderRight: `1px solid ${t.border}`,
       display: 'flex',
       flexDirection: 'column',
       fontFamily: 'monospace',
@@ -76,16 +80,32 @@ export function Sidebar({
       overflowY: 'auto',
     }}>
       {/* Header */}
-      <div style={{ padding: '16px', borderBottom: '1px solid #e2e8f0' }}>
-        <div style={{ fontWeight: 700, fontSize: 14, color: '#0f172a', marginBottom: 4 }}>
-          JotMap
+      <div style={{ padding: '16px', borderBottom: `1px solid ${t.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 14, color: t.textPrimary, marginBottom: 4 }}>
+            JotMap
+          </div>
+          <div style={{ color: t.textMuted, fontSize: 11 }}>Topology Explorer</div>
         </div>
-        <div style={{ color: '#94a3b8', fontSize: 11 }}>Topology Explorer</div>
+        <button
+          onClick={toggleDark}
+          title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          style={{
+            background: 'none',
+            border: 'none',
+            cursor: 'pointer',
+            fontSize: 16,
+            padding: '4px',
+            color: t.textMuted,
+          }}
+        >
+          {isDark ? '☀' : '🌙'}
+        </button>
       </div>
 
       {/* Project Selector */}
-      <div style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0' }}>
-        <div style={{ color: '#64748b', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+      <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
+        <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
           Project
         </div>
         <select
@@ -96,10 +116,10 @@ export function Sidebar({
             padding: '6px 8px',
             fontSize: 12,
             fontFamily: 'monospace',
-            border: '1px solid #e2e8f0',
+            border: `1px solid ${t.border}`,
             borderRadius: 4,
-            background: '#f8fafc',
-            color: '#334155',
+            background: t.inputBg,
+            color: t.inputText,
             cursor: 'pointer',
           }}
         >
@@ -110,8 +130,8 @@ export function Sidebar({
       </div>
 
       {/* Search */}
-      <div style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0' }}>
-        <div style={{ color: '#64748b', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+      <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
+        <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
           Search
         </div>
         <input
@@ -124,18 +144,18 @@ export function Sidebar({
             padding: '6px 8px',
             fontSize: 12,
             fontFamily: 'monospace',
-            border: '1px solid #e2e8f0',
+            border: `1px solid ${t.border}`,
             borderRadius: 4,
-            background: '#f8fafc',
-            color: '#334155',
+            background: t.inputBg,
+            color: t.inputText,
             boxSizing: 'border-box',
           }}
         />
       </div>
 
       {/* Resource Counts */}
-      <div style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0' }}>
-        <div style={{ color: '#64748b', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
+      <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
+        <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
           Project Inventory
         </div>
         {[
@@ -151,7 +171,7 @@ export function Sidebar({
             alignItems: 'center',
             padding: '4px 0',
           }}>
-            <span style={{ color: '#475569' }}>{item.label}</span>
+            <span style={{ color: t.textSecond }}>{item.label}</span>
             <span style={{
               color: item.color,
               fontWeight: 600,
@@ -167,8 +187,8 @@ export function Sidebar({
       </div>
 
       {/* Resource Type Filters */}
-      <div style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0' }}>
-        <div style={{ color: '#64748b', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
+      <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
+        <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
           Show Resource Types
         </div>
         {TYPE_FILTER_ITEMS.map(item => (
@@ -178,7 +198,7 @@ export function Sidebar({
             gap: 8,
             padding: '3px 0',
             cursor: 'pointer',
-            color: visibleTypes[item.key] ? '#334155' : '#94a3b8',
+            color: visibleTypes[item.key] ? t.textSecond : t.textMuted,
           }}>
             <input
               type="checkbox"
@@ -194,7 +214,7 @@ export function Sidebar({
 
       {/* VM Status Filters */}
       <div style={{ padding: '12px 16px' }}>
-        <div style={{ color: '#64748b', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
+        <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
           VM Status
         </div>
         {STATUS_FILTER_ITEMS.map(item => (
@@ -204,7 +224,7 @@ export function Sidebar({
             gap: 8,
             padding: '3px 0',
             cursor: 'pointer',
-            color: visibleStatuses[item.key] ? '#334155' : '#94a3b8',
+            color: visibleStatuses[item.key] ? t.textSecond : t.textMuted,
           }}>
             <input
               type="checkbox"

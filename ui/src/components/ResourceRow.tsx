@@ -1,4 +1,5 @@
-import { NODE_COLORS, STATUS_COLORS } from '../utils/constants';
+import { NODE_COLORS, STATUS_COLORS, THEME } from '../utils/constants';
+import { useTheme } from '../utils/theme';
 import type { ResourceType, ResourceData } from './DetailPanel';
 
 function getSummaryChips(type: ResourceType, data: unknown): string[] {
@@ -47,6 +48,8 @@ interface Props {
 }
 
 export function ResourceRow({ type, data, indent = 0, selected = false, onSelect }: Props) {
+  const { isDark }  = useTheme();
+  const t           = isDark ? THEME.dark : THEME.light;
   const accent      = getAccentColor(type, data);
   const chips       = getSummaryChips(type, data);
   const name        = (data as Record<string, unknown>).name as string;
@@ -74,7 +77,7 @@ export function ResourceRow({ type, data, indent = 0, selected = false, onSelect
         fontFamily: 'monospace',
         fontSize: 12,
         fontWeight: 600,
-        color: '#1e293b',
+        color: t.textSecond,
         minWidth: 0,
         overflow: 'hidden',
         textOverflow: 'ellipsis',
@@ -89,8 +92,8 @@ export function ResourceRow({ type, data, indent = 0, selected = false, onSelect
           <span key={chip} style={{
             fontSize: 10,
             fontFamily: 'monospace',
-            color: '#64748b',
-            background: '#f1f5f9',
+            color: t.textMuted,
+            background: t.border,
             padding: '1px 6px',
             borderRadius: 3,
           }}>

@@ -1,4 +1,5 @@
-import { NODE_COLORS, STATUS_COLORS } from '../utils/constants';
+import { NODE_COLORS, STATUS_COLORS, THEME } from '../utils/constants';
+import { useTheme } from '../utils/theme';
 import type {
   EmbeddedLoadBalancer,
   EmbeddedBackendService,
@@ -99,6 +100,8 @@ interface Props {
 }
 
 export function DetailPanel({ selected, onClose }: Props) {
+  const { isDark }  = useTheme();
+  const t           = isDark ? THEME.dark : THEME.light;
   const { type, data } = selected;
   const meta        = TYPE_META[type];
   const fields      = getFields(type, data);
@@ -109,8 +112,8 @@ export function DetailPanel({ selected, onClose }: Props) {
     <div style={{
       width: 320,
       height: '100vh',
-      background: '#ffffff',
-      borderLeft: '1px solid #e2e8f0',
+      background: t.bg,
+      borderLeft: `1px solid ${t.border}`,
       display: 'flex',
       flexDirection: 'column',
       fontFamily: 'monospace',
@@ -122,7 +125,7 @@ export function DetailPanel({ selected, onClose }: Props) {
         borderTop: `4px solid ${headerColor}`,
         padding: '16px',
         position: 'relative',
-        borderBottom: '1px solid #e2e8f0',
+        borderBottom: `1px solid ${t.border}`,
       }}>
         <button
           onClick={onClose}
@@ -134,14 +137,14 @@ export function DetailPanel({ selected, onClose }: Props) {
             border: 'none',
             fontSize: 18,
             cursor: 'pointer',
-            color: '#94a3b8',
+            color: t.textMuted,
             lineHeight: 1,
             padding: '2px 6px',
           }}
         >
           ×
         </button>
-        <div style={{ fontSize: 15, fontWeight: 700, color: '#0f172a', marginBottom: 4, paddingRight: 24 }}>
+        <div style={{ fontSize: 15, fontWeight: 700, color: t.textPrimary, marginBottom: 4, paddingRight: 24 }}>
           {meta.icon} {name}
         </div>
         <div style={{ fontSize: 11, color: headerColor, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -157,17 +160,17 @@ export function DetailPanel({ selected, onClose }: Props) {
             justifyContent: 'space-between',
             alignItems: 'flex-start',
             padding: '8px 16px',
-            background: i % 2 === 0 ? '#f8fafc' : 'transparent',
+            background: i % 2 === 0 ? t.surface : 'transparent',
             gap: 12,
           }}>
-            <span style={{ fontSize: 12, color: '#64748b', flexShrink: 0 }}>
+            <span style={{ fontSize: 12, color: t.textMuted, flexShrink: 0 }}>
               {field.label}
             </span>
             <span style={{
               fontSize: 12,
               color: field.label === 'Status'
-                ? STATUS_COLORS[(field.value as string) as keyof typeof STATUS_COLORS] ?? '#334155'
-                : '#334155',
+                ? STATUS_COLORS[(field.value as string) as keyof typeof STATUS_COLORS] ?? t.textSecond
+                : t.textSecond,
               fontWeight: field.label === 'Status' ? 600 : 400,
               textAlign: 'right',
               wordBreak: 'break-all',
