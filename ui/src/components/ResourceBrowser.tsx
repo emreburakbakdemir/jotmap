@@ -1,0 +1,333 @@
+import { useState, useMemo } from 'react';
+import type { Topology, EmbeddedLoadBalancer } from '../types/topology';
+import type { VisibleTypes, VisibleStatuses } from './Sidebar';
+import type { SelectedResource, ResourceType } from './DetailPanel';
+import { ResourceRow } from './ResourceRow';
+import { NODE_COLORS } from '../utils/constants';
+
+interface Props {
+  topology: Topology;
+  search: string;
+  visibleTypes: VisibleTypes;
+  visibleStatuses: VisibleStatuses;
+  selected: SelectedResource | null;
+  onSelect: (resource: SelectedResource | null) => void;
+}
+
+function matches(name: string, search: string): boolean {
+  if (search.length <= 1) return true;
+  return name.toLowerCase().includes(search.toLowerCase());
+}
+
+function lbMatchesSearch(lb: EmbeddedLoadBalancer, search: string): boolean {
+  if (search.length <= 1) return true;
+  if (matches(lb.name, search)) return true;
+  for (const bs of lb.backend_services) {
+    if (matches(bs.name, search)) return true;
+    for (const { group: ig } of bs.backends) {
+      if (matches(ig.name, search)) return true;
+      for (const vm of ig.instances) {
+        if (matches(vm.name, search)) return true;
+      }
+    }
+  }
+  for (const hc of lb.health_checks) {
+    if (matches(hc.name, search)) return true;
+  }
+  return false;
+}
+
+function isSelected(selected: SelectedResource | null, type: string, id: number): boolean {
+  if (!selected) return false;
+  return selected.type === type && (selected.data as { id: number }).id === id;
+}
+
+function SectionHeader({
+  icon, label, color, count, total, collapsed,
+  onToggle,
+}: {
+  icon: string; label: string; color: string;
+  count: number; total: number; collapsed: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div
+      onClick={onToggle}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 8,
+        padding: '10px 16px', cursor: 'pointer',
+        background: '#ffffff', borderBottom: '1px solid #e2e8f0',
+        position: 'sticky', top: 0, zIndex: 2, userSelect: 'none',
+      }}
+    >
+      <span style={{ color, fontSize: 13 }}>{icon}</span>
+      <span style={{ fontWeight: 700, fontSize: 12, color: '#0f172a', flex: 1 }}>{label}</span>
+      <span style={{
+        fontSize: 11, color, background: `${color}15`,
+        padding: '1px 8px', borderRadius: 10, fontWeight: 600,
+      }}>
+        {count !== total ? `${count} / ${total}` : total}
+      </span>
+      <span style={{ color: '#cbd5e1', fontSize: 10, marginLeft: 4 }}>
+        {collapsed ? '▶' : '▼'}
+      </span>
+    </div>
+  );
+}
+
+function toggleBtnStyle(color: string): React.CSSProperties {
+  return {
+    background: 'none', border: 'none',
+    borderRight: '1px solid #f1f5f9',
+    padding: '0 8px', cursor: 'pointer',
+    color, fontSize: 9, flexShrink: 0,
+  };
+}
+
+export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuses, selected, onSelect }: Props) {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+
+  function toggleSection(key: string) {
+    setCollapsed(prev => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  function toggleChildren(id: string, e: React.MouseEvent) {
+    e.stopPropagation();
+    setOpenIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function openChildren(id: string) {
+    setOpenIds(prev => new Set([...prev, id]));
+  }
+
+  const isOpen = (id: string) => openIds.has(id);
+
+  function sel(type: ResourceType, data: SelectedResource['data'], id: string) {
+    return () => {
+      openChildren(id);
+      onSelect(isSelected(selected, type, (data as { id: number }).id) ? null : { type, data });
+    };
+  }
+
+  // --- filtered data ---
+  const visibleLbs = useMemo(
+    () => topology.load_balancers.filter(lb => lbMatchesSearch(lb, search)),
+    [topology, search]
+  );
+  const visibleBs  = useMemo(() => topology.backend_services.filter(r => matches(r.name, search)), [topology, search]);
+  const visibleIg  = useMemo(() => topology.instance_groups.filter(r => matches(r.name, search)), [topology, search]);
+  const visibleVms = useMemo(() => topology.instances.filter(r =>
+    matches(r.name, search) && visibleStatuses[r.status as keyof VisibleStatuses] !== false
+  ), [topology, search, visibleStatuses]);
+  const visibleHcs = useMemo(() => topology.health_checks.filter(r => matches(r.name, search)), [topology, search]);
+
+  // Auto-expand matching paths in nested tree
+  useMemo(() => {
+    if (search.length <= 1) return;
+    const toOpen = new Set<string>();
+    for (const lb of visibleLbs) {
+      toOpen.add(`lb-${lb.name}`);
+      for (const bs of lb.backend_services) {
+        const bsId = `bs-${lb.name}-${bs.name}`;
+        if (matches(bs.name, search)) toOpen.add(bsId);
+        for (const { group: ig } of bs.backends) {
+          const igId = `ig-${lb.name}-${bs.name}-${ig.name}`;
+          if (matches(ig.name, search) || ig.instances.some(vm => matches(vm.name, search))) {
+            toOpen.add(bsId); toOpen.add(igId);
+          }
+        }
+      }
+    }
+    setOpenIds(prev => new Set([...prev, ...toOpen]));
+  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div style={{ flex: 1, height: '100vh', overflowY: 'auto', background: '#f8fafc', fontFamily: 'monospace' }}>
+
+      {/* ── 1. LOAD BALANCERS (nested tree) ── */}
+      {visibleTypes.lb && <>
+        <SectionHeader
+          icon="⬡" label="Load Balancers" color={NODE_COLORS.lb}
+          count={visibleLbs.length} total={topology.load_balancers.length}
+          collapsed={!!collapsed['lb']} onToggle={() => toggleSection('lb')}
+        />
+        {!collapsed['lb'] && (
+          <div>
+            {visibleLbs.length === 0
+              ? <div style={{ padding: '12px 16px', fontSize: 11, color: '#94a3b8' }}>No matches</div>
+              : visibleLbs.map(lb => {
+                const lbId = `lb-${lb.name}`;
+                const lbOpen = isOpen(lbId);
+                return (
+                  <div key={lb.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <div style={{ display: 'flex', alignItems: 'stretch' }}>
+                      <button onClick={e => toggleChildren(lbId, e)} style={toggleBtnStyle(lbOpen ? NODE_COLORS.lb : '#cbd5e1')}>
+                        {lbOpen ? '▼' : '▶'}
+                      </button>
+                      <div style={{ flex: 1 }}>
+                        <ResourceRow type="lb" data={lb} indent={0}
+                          selected={isSelected(selected, 'lb', lb.id)}
+                          onSelect={sel('lb', lb, lbId)} />
+                      </div>
+                    </div>
+
+                    {lbOpen && (
+                      <div style={{ borderLeft: `2px solid ${NODE_COLORS.lb}20`, marginLeft: 24 }}>
+                        {lb.backend_services.map(bs => {
+                          const bsId = `bs-${lb.name}-${bs.name}`;
+                          const bsOpen = isOpen(bsId);
+                          return (
+                            <div key={bs.id}>
+                              <div style={{ display: 'flex', alignItems: 'stretch' }}>
+                                <button onClick={e => toggleChildren(bsId, e)} style={toggleBtnStyle(bsOpen ? NODE_COLORS.backendService : '#cbd5e1')}>
+                                  {bsOpen ? '▼' : '▶'}
+                                </button>
+                                <div style={{ flex: 1 }}>
+                                  <ResourceRow type="backendService" data={bs} indent={1}
+                                    selected={isSelected(selected, 'backendService', bs.id)}
+                                    onSelect={sel('backendService', bs, bsId)} />
+                                </div>
+                              </div>
+
+                              {bsOpen && (
+                                <div style={{ borderLeft: `2px solid ${NODE_COLORS.backendService}20`, marginLeft: 24 }}>
+                                  {bs.backends.map(({ group: ig }) => {
+                                    const igId = `ig-${lb.name}-${bs.name}-${ig.name}`;
+                                    const igOpen = isOpen(igId);
+                                    const filteredVms = ig.instances.filter(
+                                      vm => visibleStatuses[vm.status as keyof VisibleStatuses] !== false
+                                    );
+                                    return (
+                                      <div key={ig.id}>
+                                        <div style={{ display: 'flex', alignItems: 'stretch' }}>
+                                          <button onClick={e => toggleChildren(igId, e)} style={toggleBtnStyle(igOpen ? NODE_COLORS.instanceGroup : '#cbd5e1')}>
+                                            {igOpen ? '▼' : '▶'}
+                                          </button>
+                                          <div style={{ flex: 1 }}>
+                                            <ResourceRow type="instanceGroup" data={ig} indent={2}
+                                              selected={isSelected(selected, 'instanceGroup', ig.id)}
+                                              onSelect={sel('instanceGroup', ig, igId)} />
+                                          </div>
+                                        </div>
+                                        {igOpen && (
+                                          <div style={{ borderLeft: '2px solid #f1f5f9', marginLeft: 24 }}>
+                                            {filteredVms.length === 0
+                                              ? <div style={{ padding: '6px 16px 6px 76px', fontSize: 11, color: '#94a3b8' }}>No instances match status filter</div>
+                                              : filteredVms.map(vm => (
+                                                <ResourceRow key={vm.id} type="instance" data={vm} indent={3}
+                                                  selected={isSelected(selected, 'instance', vm.id)}
+                                                  onSelect={() => onSelect(isSelected(selected, 'instance', vm.id) ? null : { type: 'instance', data: vm })} />
+                                              ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {lb.health_checks.map(hc => (
+                          <ResourceRow key={hc.id} type="healthCheck" data={hc} indent={1}
+                            selected={isSelected(selected, 'healthCheck', hc.id)}
+                            onSelect={() => onSelect(isSelected(selected, 'healthCheck', hc.id) ? null : { type: 'healthCheck', data: hc })} />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            }
+          </div>
+        )}
+      </>}
+
+      {/* ── 2. BACKEND SERVICES (flat) ── */}
+      {visibleTypes.backendService && <>
+        <SectionHeader
+          icon="◆" label="Backend Services" color={NODE_COLORS.backendService}
+          count={visibleBs.length} total={topology.backend_services.length}
+          collapsed={!!collapsed['bs']} onToggle={() => toggleSection('bs')}
+        />
+        {!collapsed['bs'] && (
+          <div>
+            {visibleBs.length === 0
+              ? <div style={{ padding: '12px 16px', fontSize: 11, color: '#94a3b8' }}>No matches</div>
+              : visibleBs.map(bs => (
+                <ResourceRow key={bs.id} type="backendService" data={bs}
+                  selected={isSelected(selected, 'backendService', bs.id)}
+                  onSelect={() => onSelect(isSelected(selected, 'backendService', bs.id) ? null : { type: 'backendService', data: bs })} />
+              ))}
+          </div>
+        )}
+      </>}
+
+      {/* ── 3. INSTANCE GROUPS (flat) ── */}
+      {visibleTypes.instanceGroup && <>
+        <SectionHeader
+          icon="▣" label="Instance Groups" color={NODE_COLORS.instanceGroup}
+          count={visibleIg.length} total={topology.instance_groups.length}
+          collapsed={!!collapsed['ig']} onToggle={() => toggleSection('ig')}
+        />
+        {!collapsed['ig'] && (
+          <div>
+            {visibleIg.length === 0
+              ? <div style={{ padding: '12px 16px', fontSize: 11, color: '#94a3b8' }}>No matches</div>
+              : visibleIg.map(ig => (
+                <ResourceRow key={ig.id} type="instanceGroup" data={ig}
+                  selected={isSelected(selected, 'instanceGroup', ig.id)}
+                  onSelect={() => onSelect(isSelected(selected, 'instanceGroup', ig.id) ? null : { type: 'instanceGroup', data: ig })} />
+              ))}
+          </div>
+        )}
+      </>}
+
+      {/* ── 4. INSTANCES (flat) ── */}
+      {visibleTypes.instance && <>
+        <SectionHeader
+          icon="●" label="Instances" color="#64748b"
+          count={visibleVms.length} total={topology.instances.length}
+          collapsed={!!collapsed['vm']} onToggle={() => toggleSection('vm')}
+        />
+        {!collapsed['vm'] && (
+          <div>
+            {visibleVms.length === 0
+              ? <div style={{ padding: '12px 16px', fontSize: 11, color: '#94a3b8' }}>No matches</div>
+              : visibleVms.map(vm => (
+                <ResourceRow key={vm.id} type="instance" data={vm}
+                  selected={isSelected(selected, 'instance', vm.id)}
+                  onSelect={() => onSelect(isSelected(selected, 'instance', vm.id) ? null : { type: 'instance', data: vm })} />
+              ))}
+          </div>
+        )}
+      </>}
+
+      {/* ── 5. HEALTH CHECKS (flat) ── */}
+      {visibleTypes.healthCheck && <>
+        <SectionHeader
+          icon="♥" label="Health Checks" color={NODE_COLORS.healthCheck}
+          count={visibleHcs.length} total={topology.health_checks.length}
+          collapsed={!!collapsed['hc']} onToggle={() => toggleSection('hc')}
+        />
+        {!collapsed['hc'] && (
+          <div>
+            {visibleHcs.length === 0
+              ? <div style={{ padding: '12px 16px', fontSize: 11, color: '#94a3b8' }}>No matches</div>
+              : visibleHcs.map(hc => (
+                <ResourceRow key={hc.id} type="healthCheck" data={hc}
+                  selected={isSelected(selected, 'healthCheck', hc.id)}
+                  onSelect={() => onSelect(isSelected(selected, 'healthCheck', hc.id) ? null : { type: 'healthCheck', data: hc })} />
+              ))}
+          </div>
+        )}
+      </>}
+
+    </div>
+  );
+}

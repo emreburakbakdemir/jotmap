@@ -1,41 +1,27 @@
-import { useState, useMemo } from 'react';
-import type { Node } from 'reactflow';
+import { useState } from 'react';
 import { useTopology } from './hooks/useTopology';
-import { useFilters, useFilteredGraph } from './hooks/useFilters';
-import { buildLayout } from './utils/layoutEngine';
-import { TopologyCanvas } from './components/TopologyCanvas';
-import { DetailPanel } from './components/DetailPanel';
+import { useFilters } from './hooks/useFilters';
 import { Sidebar } from './components/Sidebar';
+import { ResourceBrowser } from './components/ResourceBrowser';
+import { DetailPanel, type SelectedResource } from './components/DetailPanel';
+import { LoadingSpinner, ErrorCard, EmptyState } from './components/StatusScreens';
 
 export default function App() {
   const [selectedProject, setSelectedProject] = useState('jotform-rds');
-  const [selectedNode, setSelectedNode] = useState<Node | null>(null);
+  const [selected, setSelected] = useState<SelectedResource | null>(null);
 
   const { topology, loading, error } = useTopology(selectedProject);
   const filters = useFilters();
 
-  const layout = useMemo(() => {
-    return topology ? buildLayout(topology) : { nodes: [], edges: [] };
-  }, [topology]);
-
-  const { nodes, edges } = useFilteredGraph(
-    layout.nodes,
-    layout.edges,
-    filters.visibleTypes,
-    filters.visibleStatuses,
-    filters.search,
-    selectedNode?.id ?? null,
-  );
-
   function handleProjectChange(project: string) {
     setSelectedProject(project);
-    setSelectedNode(null);
+    setSelected(null);
     filters.resetFilters();
   }
 
-  if (loading) return <div>Loading...</div>;
-  if (error)   return <div>Error: {error}</div>;
-  if (!topology) return null;
+  if (loading) return <LoadingSpinner />;
+  if (error)   return <ErrorCard message={error} onRetry={() => setSelectedProject(selectedProject)} />;
+  if (!topology?.load_balancers.length) return <EmptyState />;
 
   return (
     <div style={{ display: 'flex', width: '100vw', height: '100vh' }}>
@@ -50,17 +36,18 @@ export default function App() {
         visibleStatuses={filters.visibleStatuses}
         onVisibleStatusesChange={filters.setVisibleStatuses}
       />
-      <div style={{ flex: 1, height: '100%' }}>
-        <TopologyCanvas
-          nodes={nodes}
-          edges={edges}
-          onNodeClick={setSelectedNode}
-        />
-      </div>
-      {selectedNode && (
+      <ResourceBrowser
+        topology={topology}
+        search={filters.search}
+        visibleTypes={filters.visibleTypes}
+        visibleStatuses={filters.visibleStatuses}
+        selected={selected}
+        onSelect={setSelected}
+      />
+      {selected && (
         <DetailPanel
-          node={selectedNode}
-          onClose={() => setSelectedNode(null)}
+          selected={selected}
+          onClose={() => setSelected(null)}
         />
       )}
     </div>
