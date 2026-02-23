@@ -33,7 +33,7 @@ type Topology struct {
 
 type LoadBalancer struct {
 	Name                string   `json:"name"`
-	ID                  uint64   `json:"id"`
+	ID                  uint64   `json:"id,string"`
 	IPAddress           *string  `json:"ip_address"`
 	Target              *string  `json:"target"`
 	BackendService      *string  `json:"backend_service"`
@@ -45,7 +45,7 @@ type LoadBalancer struct {
 
 type BackendService struct {
 	Name     string         `json:"name"`
-	ID       uint64         `json:"id"`
+	ID       uint64         `json:"id,string"`
 	Protocol string         `json:"protocol"`
 	Type     string         `json:"type"`
 	Region   string         `json:"region,omitempty"`
@@ -58,7 +58,7 @@ type BackendEntry struct {
 
 type InstanceGroup struct {
 	Name       string   `json:"name"`
-	ID         uint64   `json:"id"`
+	ID         uint64   `json:"id,string"`
 	Zone       string   `json:"zone"`
 	Type       string   `json:"type"`
 	TargetSize *int32   `json:"target_size,omitempty"` // Only for managed groups
@@ -68,7 +68,7 @@ type InstanceGroup struct {
 
 type Instance struct {
 	Name        string  `json:"name"`
-	ID          uint64  `json:"id"`
+	ID          uint64  `json:"id,string"`
 	Zone        string  `json:"zone"`
 	MachineType *string `json:"machine_type"`
 	Status      string  `json:"status"`
@@ -76,7 +76,7 @@ type Instance struct {
 
 type HealthCheck struct {
 	Name               string  `json:"name"`
-	ID                 uint64  `json:"id"`
+	ID                 uint64  `json:"id,string"`
 	Type               string  `json:"type"`
 	Region             string  `json:"region,omitempty"`
 	Protocol           *string `json:"protocol"`
@@ -93,7 +93,7 @@ type HealthCheck struct {
 // EmbeddedInstanceGroup contains full Instance objects inline.
 type EmbeddedInstanceGroup struct {
 	Name       string     `json:"name"`
-	ID         uint64     `json:"id"`
+	ID         uint64     `json:"id,string"`
 	Zone       string     `json:"zone"`
 	Type       string     `json:"type"`
 	TargetSize *int32     `json:"target_size,omitempty"`
@@ -109,7 +109,7 @@ type EmbeddedBackendEntry struct {
 // EmbeddedBackendService lists its backend instance groups with full inline instances.
 type EmbeddedBackendService struct {
 	Name     string                 `json:"name"`
-	ID       uint64                 `json:"id"`
+	ID       uint64                 `json:"id,string"`
 	Protocol string                 `json:"protocol"`
 	Type     string                 `json:"type"`
 	Region   string                 `json:"region,omitempty"`
@@ -120,7 +120,7 @@ type EmbeddedBackendService struct {
 // backend services (with full instance groups and instances), and health checks inline.
 type EmbeddedLoadBalancer struct {
 	Name            string                   `json:"name"`
-	ID              uint64                   `json:"id"`
+	ID              uint64                   `json:"id,string"`
 	IPAddress       *string                  `json:"ip_address"`
 	Target          *string                  `json:"target"`
 	Type            string                   `json:"type"`

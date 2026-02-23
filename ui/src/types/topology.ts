@@ -9,7 +9,7 @@ export interface Topology {
 
 export interface EmbeddedLoadBalancer {
   name: string;
-  id: number;
+  id: string;
   ip_address: string | null;
   target: string | null;
   type: string;              // "global" | "regional"
@@ -20,7 +20,7 @@ export interface EmbeddedLoadBalancer {
 
 export interface EmbeddedBackendService {
   name: string;
-  id: number;
+  id: string;
   protocol: string;          // "TCP" | "HTTP" | "HTTPS" | "SSL"
   type: string;
   region?: string;
@@ -33,7 +33,7 @@ export interface EmbeddedBackendEntry {
 
 export interface EmbeddedInstanceGroup {
   name: string;
-  id: number;
+  id: string;
   zone: string;
   type: string;              // "managed" | "unmanaged"
   target_size?: number;
@@ -43,7 +43,7 @@ export interface EmbeddedInstanceGroup {
 
 export interface Instance {
   name: string;
-  id: number;
+  id: string;
   zone: string;
   machine_type: string | null;
   status: string;            // "RUNNING" | "TERMINATED" | "STOPPED"
@@ -51,7 +51,7 @@ export interface Instance {
 
 export interface HealthCheck {
   name: string;
-  id: number;
+  id: string;
   type: string;
   region?: string;
   protocol: string | null;
