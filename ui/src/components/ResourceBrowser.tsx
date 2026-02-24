@@ -25,15 +25,15 @@ function lbMatchesSearch(lb: EmbeddedLoadBalancer, search: string): boolean {
   if (matches(lb.name, search)) return true;
   for (const bs of lb.backend_services) {
     if (matches(bs.name, search)) return true;
+    for (const hc of bs.health_checks) {
+      if (matches(hc.name, search)) return true;
+    }
     for (const { group: ig } of bs.backends) {
       if (matches(ig.name, search)) return true;
       for (const vm of ig.instances) {
         if (matches(vm.name, search)) return true;
       }
     }
-  }
-  for (const hc of lb.health_checks) {
-    if (matches(hc.name, search)) return true;
   }
   return false;
 }
@@ -139,6 +139,9 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       for (const bs of lb.backend_services) {
         const bsId = `bs-${lb.name}-${bs.name}`;
         if (matches(bs.name, search)) toOpen.add(bsId);
+        for (const hc of bs.health_checks) {
+          if (matches(hc.name, search)) toOpen.add(bsId);
+        }
         for (const { group: ig } of bs.backends) {
           const igId = `ig-${lb.name}-${bs.name}-${ig.name}`;
           if (matches(ig.name, search) || ig.instances.some(vm => matches(vm.name, search))) {
@@ -233,16 +236,16 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                       </div>
                                     );
                                   })}
+                                  {bs.health_checks.map(hc => (
+                                    <ResourceRow key={hc.id} type="healthCheck" data={hc} indent={2}
+                                      selected={isSelected(selected, 'healthCheck', hc.id)}
+                                      onSelect={() => onSelect(isSelected(selected, 'healthCheck', hc.id) ? null : { type: 'healthCheck', data: hc })} />
+                                  ))}
                                 </div>
                               )}
                             </div>
                           );
                         })}
-                        {lb.health_checks.map(hc => (
-                          <ResourceRow key={hc.id} type="healthCheck" data={hc} indent={1}
-                            selected={isSelected(selected, 'healthCheck', hc.id)}
-                            onSelect={() => onSelect(isSelected(selected, 'healthCheck', hc.id) ? null : { type: 'healthCheck', data: hc })} />
-                        ))}
                       </div>
                     )}
                   </div>

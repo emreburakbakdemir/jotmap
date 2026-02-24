@@ -8,52 +8,11 @@ import (
 	computepb "cloud.google.com/go/compute/apiv1/computepb"
 )
 
-// getBackendServiceDetails fetches a backend service by name and extracts its instance group and health check short names.
-func (d *GCPDiscovery) getBackendServiceDetails(ctx context.Context,
-	bsName string, isGlobal bool, region string) BackendServiceDetails {
-
-	result := BackendServiceDetails{
-		BackendServices: []string{},
-		HealthChecks:    []string{},
+// getBackendServiceDetails returns a BackendServiceDetails with the given backend service name.
+func (d *GCPDiscovery) getBackendServiceDetails(bsName string) BackendServiceDetails {
+	return BackendServiceDetails{
+		BackendServices: []string{bsName},
 	}
-
-	var bs *computepb.BackendService
-	var err error
-
-	if isGlobal { // Global
-		client, cerr := compute.NewBackendServicesRESTClient(ctx)
-		if cerr != nil {
-			return result
-		}
-		defer client.Close()
-		bs, err = client.Get(ctx, &computepb.GetBackendServiceRequest{
-			Project:        d.ProjectID,
-			BackendService: bsName,
-		})
-	} else { // Regional
-		client, cerr := compute.NewRegionBackendServicesRESTClient(ctx)
-		if cerr != nil {
-			return result
-		}
-		defer client.Close()
-		bs, err = client.Get(ctx, &computepb.GetRegionBackendServiceRequest{
-			Project:        d.ProjectID,
-			Region:         region,
-			BackendService: bsName,
-		})
-	}
-
-	if err != nil {
-		return result
-	}
-
-	result.BackendServices = append(result.BackendServices, bsName)
-
-	for _, hcURL := range bs.GetHealthChecks() {
-		result.HealthChecks = append(result.HealthChecks, lastSegment(hcURL))
-	}
-
-	return result
 }
 
 // resolveTargetToDetails dispatches on proxy type in the target URL, follows the chain to backend services, and returns collected instance groups + health checks.
@@ -62,7 +21,6 @@ func (d *GCPDiscovery) resolveTargetToDetails(ctx context.Context,
 
 	result := BackendServiceDetails{
 		BackendServices: []string{},
-		HealthChecks:    []string{},
 	}
 
 	if targetURL == "" {
@@ -93,7 +51,7 @@ func (d *GCPDiscovery) resolveTargetToDetails(ctx context.Context,
 			return result
 		}
 		if svc := proxy.GetService(); svc != "" {
-			return d.getBackendServiceDetails(ctx, lastSegment(svc), true, "")
+			return d.getBackendServiceDetails(lastSegment(svc))
 		}
 		return result
 
@@ -101,8 +59,7 @@ func (d *GCPDiscovery) resolveTargetToDetails(ctx context.Context,
 		return result
 
 	case strings.Contains(targetURL, "backendServices"):
-		isGlobal := strings.Contains(targetURL, "global")
-		return d.getBackendServiceDetails(ctx, targetName, isGlobal, region)
+		return d.getBackendServiceDetails(targetName)
 
 	default:
 		return result
@@ -113,7 +70,6 @@ func (d *GCPDiscovery) resolveTargetToDetails(ctx context.Context,
 	}
 
 	result.BackendServices = uniqueStrings(result.BackendServices)
-	result.HealthChecks = uniqueStrings(result.HealthChecks)
 
 	return result
 }
@@ -190,7 +146,7 @@ func (d *GCPDiscovery) resolveHTTPProxy(ctx context.Context,
 	return proxy.GetUrlMap()
 }
 
-// resolveURLMap fetches a URL map and accumulates instance groups + health checks from its default service and all path matchers.
+// resolveURLMap fetches a URL map and accumulates backend service names from its default service and all path matchers.
 func (d *GCPDiscovery) resolveURLMap(ctx context.Context,
 	urlMapURL, region string, result *BackendServiceDetails) {
 
@@ -228,16 +184,14 @@ func (d *GCPDiscovery) resolveURLMap(ctx context.Context,
 	}
 
 	if ds := urlMap.GetDefaultService(); ds != "" {
-		details := d.getBackendServiceDetails(ctx, lastSegment(ds), isGlobal, region)
+		details := d.getBackendServiceDetails(lastSegment(ds))
 		result.BackendServices = append(result.BackendServices, details.BackendServices...)
-		result.HealthChecks = append(result.HealthChecks, details.HealthChecks...)
 	}
 
 	for _, pm := range urlMap.GetPathMatchers() {
 		if ds := pm.GetDefaultService(); ds != "" {
-			details := d.getBackendServiceDetails(ctx, lastSegment(ds), isGlobal, region)
+			details := d.getBackendServiceDetails(lastSegment(ds))
 			result.BackendServices = append(result.BackendServices, details.BackendServices...)
-			result.HealthChecks = append(result.HealthChecks, details.HealthChecks...)
 		}
 	}
 }

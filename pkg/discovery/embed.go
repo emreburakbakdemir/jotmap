@@ -64,12 +64,13 @@ func embedResources(
 	embeddedBS := make([]EmbeddedBackendService, 0, len(backendServices))
 	for _, bs := range backendServices {
 		ebs := EmbeddedBackendService{
-			Name:     bs.Name,
-			ID:       bs.ID,
-			Protocol: bs.Protocol,
-			Type:     bs.Type,
-			Region:   bs.Region,
-			Backends: make([]EmbeddedBackendEntry, 0, len(bs.Backends)),
+			Name:         bs.Name,
+			ID:           bs.ID,
+			Protocol:     bs.Protocol,
+			Type:         bs.Type,
+			Region:       bs.Region,
+			Backends:     make([]EmbeddedBackendEntry, 0, len(bs.Backends)),
+			HealthChecks: make([]HealthCheck, 0, len(bs.HealthChecks)),
 		}
 		for _, be := range bs.Backends {
 			zone, name := parseZoneAndName(be.Group)
@@ -87,6 +88,13 @@ func embedResources(
 			ebs.Backends = append(ebs.Backends, EmbeddedBackendEntry{
 				Group: found.embedded,
 			})
+		}
+		for _, hcName := range bs.HealthChecks {
+			if hc, ok := healthCheckMap[hcName]; ok {
+				ebs.HealthChecks = append(ebs.HealthChecks, hc)
+			} else {
+				fmt.Printf("  Warning: health check %q in backend service %q not found\n", hcName, bs.Name)
+			}
 		}
 		embeddedBS = append(embeddedBS, ebs)
 	}
@@ -108,20 +116,12 @@ func embedResources(
 			Type:            lb.Type,
 			Region:          lb.Region,
 			BackendServices: make([]EmbeddedBackendService, 0, len(lb.BackendServiceNames)),
-			HealthChecks:    make([]HealthCheck, 0, len(lb.HealthChecks)),
 		}
 		for _, bsName := range lb.BackendServiceNames {
 			if ebs, ok := bsByName[bsName]; ok {
 				elb.BackendServices = append(elb.BackendServices, ebs)
 			} else {
 				fmt.Printf("  Warning: backend service %q in LB %q not found\n", bsName, lb.Name)
-			}
-		}
-		for _, hcName := range lb.HealthChecks {
-			if hc, ok := healthCheckMap[hcName]; ok {
-				elb.HealthChecks = append(elb.HealthChecks, hc)
-			} else {
-				fmt.Printf("  Warning: health check %q in LB %q not found\n", hcName, lb.Name)
 			}
 		}
 		embeddedLBs = append(embeddedLBs, elb)

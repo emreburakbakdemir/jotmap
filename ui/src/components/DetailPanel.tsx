@@ -45,7 +45,6 @@ function getFields(type: ResourceType, data: ResourceData): Field[] {
         { label: 'Type',             value: d.type as string },
         { label: 'Region',           value: d.region as string },
         { label: 'Backend Services', value: (d.backend_services as unknown[])?.length },
-        { label: 'Health Checks',    value: (d.health_checks as unknown[])?.length },
       ];
     case 'backendService':
       return [
@@ -53,7 +52,8 @@ function getFields(type: ResourceType, data: ResourceData): Field[] {
         { label: 'Protocol', value: d.protocol as string },
         { label: 'Type',     value: d.type as string },
         { label: 'Region',   value: d.region as string },
-        { label: 'Backends', value: (d.backends as unknown[])?.length },
+        { label: 'Backends',      value: (d.backends as unknown[])?.length },
+        { label: 'Health Checks', value: (d.health_checks as unknown[])?.length },
       ];
     case 'instanceGroup':
       return [

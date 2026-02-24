@@ -48,17 +48,11 @@ func (d *GCPDiscovery) DiscoverLoadBalancers(ctx context.Context) ([]LoadBalance
 			if fr.Target != nil && fr.GetTarget() != "" {
 				details = d.resolveTargetToDetails(ctx, fr.GetTarget(), lbType, region)
 			} else if fr.BackendService != nil && fr.GetBackendService() != "" {
-				if lbType == "global" {
-					details = d.getBackendServiceDetails(ctx, lastSegment(fr.GetBackendService()), true, "")
-				} else {
-					bsName := lastSegment(fr.GetBackendService())
-					isGlobal := strings.Contains(fr.GetBackendService(), "global")
-					details = d.getBackendServiceDetails(ctx, bsName, isGlobal, region)
-				}
+				bsName := lastSegment(fr.GetBackendService())
+				details = d.getBackendServiceDetails(bsName)
 			} else {
 				details = BackendServiceDetails{
 					BackendServices: []string{},
-					HealthChecks:    []string{},
 				}
 			}
 
@@ -71,15 +65,14 @@ func (d *GCPDiscovery) DiscoverLoadBalancers(ctx context.Context) ([]LoadBalance
 				Type:                lbType,
 				Region:              region,
 				BackendServiceNames: details.BackendServices,
-				HealthChecks:        details.HealthChecks,
 			}
 			results = append(results, lb)
 			if lbType == "global" {
-				fmt.Printf("  Found global load balancer: %s (%d backend services, %d health checks)\n",
-					fr.GetName(), len(details.BackendServices), len(details.HealthChecks))
+				fmt.Printf("  Found global load balancer: %s (%d backend services)\n",
+					fr.GetName(), len(details.BackendServices))
 			} else {
-				fmt.Printf("  Found regional load balancer: %s (region: %s, %d backend services, %d health checks)\n",
-					fr.GetName(), region, len(details.BackendServices), len(details.HealthChecks))
+				fmt.Printf("  Found regional load balancer: %s (region: %s, %d backend services)\n",
+					fr.GetName(), region, len(details.BackendServices))
 			}
 		}
 	}

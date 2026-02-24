@@ -41,13 +41,19 @@ func (d *GCPDiscovery) DiscoverBackendServices(ctx context.Context) ([]BackendSe
 		}
 
 		for _, bs := range pair.Value.GetBackendServices() {
+			hcNames := make([]string, 0, len(bs.GetHealthChecks()))
+			for _, hcURL := range bs.GetHealthChecks() {
+				hcNames = append(hcNames, lastSegment(hcURL))
+			}
+
 			bsData := BackendService{
-				Name:     bs.GetName(),
-				ID:       bs.GetId(),
-				Protocol: bs.GetProtocol(),
-				Type:     bsType,
-				Region:   region,
-				Backends: []BackendEntry{},
+				Name:         bs.GetName(),
+				ID:           bs.GetId(),
+				Protocol:     bs.GetProtocol(),
+				Type:         bsType,
+				Region:       region,
+				Backends:     []BackendEntry{},
+				HealthChecks: hcNames,
 			}
 
 			for _, backend := range bs.GetBackends() {

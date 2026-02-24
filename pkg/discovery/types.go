@@ -40,7 +40,6 @@ type LoadBalancer struct {
 	Type                string   `json:"type"`
 	Region              string   `json:"region,omitempty"`
 	BackendServiceNames []string `json:"backend_service_names"`
-	HealthChecks        []string `json:"health_checks"`
 }
 
 type BackendService struct {
@@ -49,7 +48,8 @@ type BackendService struct {
 	Protocol string         `json:"protocol"`
 	Type     string         `json:"type"`
 	Region   string         `json:"region,omitempty"`
-	Backends []BackendEntry `json:"backends"`
+	Backends     []BackendEntry `json:"backends"`
+	HealthChecks []string       `json:"health_checks"`
 }
 
 type BackendEntry struct {
@@ -113,11 +113,12 @@ type EmbeddedBackendService struct {
 	Protocol string                 `json:"protocol"`
 	Type     string                 `json:"type"`
 	Region   string                 `json:"region,omitempty"`
-	Backends []EmbeddedBackendEntry `json:"backends"`
+	Backends     []EmbeddedBackendEntry `json:"backends"`
+	HealthChecks []HealthCheck          `json:"health_checks"`
 }
 
 // EmbeddedLoadBalancer contains the full nested hierarchy:
-// backend services (with full instance groups and instances), and health checks inline.
+// backend services (with full instance groups, instances, and health checks) inline.
 type EmbeddedLoadBalancer struct {
 	Name            string                   `json:"name"`
 	ID              uint64                   `json:"id,string"`
@@ -126,11 +127,9 @@ type EmbeddedLoadBalancer struct {
 	Type            string                   `json:"type"`
 	Region          string                   `json:"region,omitempty"`
 	BackendServices []EmbeddedBackendService `json:"backend_services"`
-	HealthChecks    []HealthCheck            `json:"health_checks"`
 }
 
 // BackendServiceDetails is used internally by the resolver.
 type BackendServiceDetails struct {
 	BackendServices []string
-	HealthChecks    []string
 }

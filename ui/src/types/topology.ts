@@ -15,7 +15,6 @@ export interface EmbeddedLoadBalancer {
   type: string;              // "global" | "regional"
   region?: string;
   backend_services: EmbeddedBackendService[];
-  health_checks: HealthCheck[];
 }
 
 export interface EmbeddedBackendService {
@@ -25,6 +24,7 @@ export interface EmbeddedBackendService {
   type: string;
   region?: string;
   backends: EmbeddedBackendEntry[];
+  health_checks: HealthCheck[];
 }
 
 export interface EmbeddedBackendEntry {
