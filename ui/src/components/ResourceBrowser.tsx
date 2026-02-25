@@ -156,7 +156,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
   const noMatch = <div style={{ padding: '12px 16px', fontSize: 11, color: t.textMuted }}>No matches</div>;
 
   return (
-    <div style={{ flex: 1, height: '100vh', overflowY: 'auto', background: t.surface, fontFamily: 'monospace' }}>
+    <div style={{ flex: 1, height: '100%', overflowY: 'auto', background: t.surface, fontFamily: 'monospace' }}>
 
       {/* ── 1. LOAD BALANCERS (nested tree) ── */}
       {visibleTypes.lb && <>

@@ -1,0 +1,32 @@
+import { Handle, Position } from '@xyflow/react';
+import type { NodeProps } from '@xyflow/react';
+import { NODE_COLORS, NODE_BG, NODE_BG_DARK } from '../../utils/constants';
+import { useTheme } from '../../utils/theme';
+
+export function BackendServiceNode({ data }: NodeProps) {
+  const { isDark } = useTheme();
+  const dimmed = data.dimmed as boolean | undefined;
+
+  return (
+    <div style={{
+      background: isDark ? NODE_BG_DARK.backendService : NODE_BG.backendService,
+      borderLeft: `4px solid ${NODE_COLORS.backendService}`,
+      borderRadius: 6,
+      padding: '10px 14px',
+      width: 200,
+      fontSize: 11,
+      fontFamily: 'monospace',
+      boxShadow: isDark ? '0 1px 4px rgba(0,0,0,0.3)' : '0 1px 4px rgba(0,0,0,0.08)',
+      opacity: dimmed ? 0.15 : 1,
+      transition: 'opacity 0.2s',
+      color: isDark ? '#cbd5e1' : '#334155',
+    }}>
+      <Handle type="target" position={Position.Left} />
+      <Handle type="source" position={Position.Right} />
+      <div style={{ fontWeight: 700, marginBottom: 4, color: NODE_COLORS.backendService, fontSize: 12 }}>
+        {'\u25C6'} {data.name as string}
+      </div>
+      <div>{data.protocol as string} / {data.type as string}</div>
+    </div>
+  );
+}

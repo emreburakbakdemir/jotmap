@@ -3,12 +3,15 @@ import { useTopology } from './hooks/useTopology';
 import { useFilters } from './hooks/useFilters';
 import { Sidebar } from './components/Sidebar';
 import { ResourceBrowser } from './components/ResourceBrowser';
+import { GraphView } from './components/GraphView';
+import { ViewTabBar, type ViewMode } from './components/ViewTabBar';
 import { DetailPanel, type SelectedResource } from './components/DetailPanel';
 import { LoadingSpinner, ErrorCard, EmptyState } from './components/StatusScreens';
 
 export default function App() {
   const [selectedProject, setSelectedProject] = useState('jotform-rds');
   const [selected, setSelected] = useState<SelectedResource | null>(null);
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
 
   const { topology, loading, error } = useTopology(selectedProject);
   const filters = useFilters();
@@ -36,14 +39,30 @@ export default function App() {
         visibleStatuses={filters.visibleStatuses}
         onVisibleStatusesChange={filters.setVisibleStatuses}
       />
-      <ResourceBrowser
-        topology={topology}
-        search={filters.search}
-        visibleTypes={filters.visibleTypes}
-        visibleStatuses={filters.visibleStatuses}
-        selected={selected}
-        onSelect={setSelected}
-      />
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
+        <ViewTabBar activeTab={viewMode} onTabChange={setViewMode} />
+        <div style={{ flex: 1, overflow: 'hidden' }}>
+          {viewMode === 'list' ? (
+            <ResourceBrowser
+              topology={topology}
+              search={filters.search}
+              visibleTypes={filters.visibleTypes}
+              visibleStatuses={filters.visibleStatuses}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          ) : (
+            <GraphView
+              topology={topology}
+              search={filters.search}
+              visibleTypes={filters.visibleTypes}
+              visibleStatuses={filters.visibleStatuses}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          )}
+        </div>
+      </div>
       {selected && (
         <DetailPanel
           selected={selected}
