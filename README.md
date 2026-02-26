@@ -30,6 +30,18 @@ go build -o jotmap ./
 ./jotmap discover --project <GCP_PROJECT_ID>
 ```
 
+### Periodic Discovery
+```bash
+# Every 10 minutes (default)
+./jotmap discover --project=my-project --watch
+
+# Every 5 minutes
+./jotmap discover --project=my-project --watch --interval 5m
+
+# Every 30 seconds
+./jotmap discover --project=my-project --watch --interval 30s
+```
+
 This queries GCP APIs and writes topology JSON to `ui/public/data/`.
 
 ### Run the UI
@@ -46,5 +58,5 @@ npm run dev
 cmd/           # CLI commands (discover)
 pkg/auth/      # GCP authentication
 pkg/discovery/ # Resource discovery and relationship resolution
-ui/            # React frontend
+ui/            # Frontend
 ```
