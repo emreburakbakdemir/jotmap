@@ -22,5 +22,10 @@ Thumbs.db
 .env.local
 
 jotmap*.md
+*reference*.md
 topology_*
+initx_topology*
 .claude
+
+test
+
