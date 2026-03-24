@@ -1,5 +1,8 @@
 import type { Topology } from '../types/topology';
-import { NODE_COLORS, STATUS_COLORS, THEME } from '../utils/constants';
+import type { InitxTopology } from '../types/initx';
+import type { DataSource } from '../App';
+import type { InitxVisibleTypes } from '../hooks/useInitxFilters';
+import { NODE_COLORS, STATUS_COLORS, INITX_NODE_COLORS, THEME } from '../utils/constants';
 import { useTheme } from '../utils/theme';
 
 const AVAILABLE_PROJECTS = ['jotform-rds'];
@@ -19,7 +22,10 @@ export interface VisibleStatuses {
 }
 
 interface Props {
-  topology:                     Topology;
+  dataSource:                   DataSource;
+  onDataSourceChange:           (source: DataSource) => void;
+  topology:                     Topology | null;
+  initxTopology:                InitxTopology | null;
   selectedProject:              string;
   onProjectChange:              (project: string) => void;
   search:                       string;
@@ -28,6 +34,8 @@ interface Props {
   onVisibleTypesChange:         (types: VisibleTypes) => void;
   visibleStatuses:              VisibleStatuses;
   onVisibleStatusesChange:      (statuses: VisibleStatuses) => void;
+  initxVisibleTypes:            InitxVisibleTypes;
+  onInitxVisibleTypesChange:    (types: InitxVisibleTypes) => void;
 }
 
 const TYPE_FILTER_ITEMS: { key: keyof VisibleTypes; label: string; icon: string; color: string }[] = [
@@ -38,6 +46,14 @@ const TYPE_FILTER_ITEMS: { key: keyof VisibleTypes; label: string; icon: string;
   { key: 'healthCheck',    label: 'Health Checks',    icon: '♥', color: NODE_COLORS.healthCheck },
 ];
 
+const INITX_TYPE_FILTER_ITEMS: { key: keyof InitxVisibleTypes; label: string; icon: string; color: string }[] = [
+  { key: 'initxHostRule',   label: 'Host Rules',   icon: '◈', color: INITX_NODE_COLORS.initxHostRule },
+  { key: 'initxSupervisor', label: 'Supervisors',  icon: '▸', color: INITX_NODE_COLORS.initxSupervisor },
+  { key: 'initxAppConfig',  label: 'App Configs',  icon: '◇', color: INITX_NODE_COLORS.initxAppConfig },
+  { key: 'initxInclude',    label: 'Includes',     icon: '↗', color: INITX_NODE_COLORS.initxInclude },
+  { key: 'initxMod',        label: 'Mods',         icon: '⬡', color: INITX_NODE_COLORS.initxMod },
+];
+
 const STATUS_FILTER_ITEMS: { key: keyof VisibleStatuses; label: string; color: string }[] = [
   { key: 'RUNNING',    label: 'Running',    color: STATUS_COLORS.RUNNING },
   { key: 'STOPPED',    label: 'Stopped',    color: STATUS_COLORS.STOPPED },
@@ -45,7 +61,10 @@ const STATUS_FILTER_ITEMS: { key: keyof VisibleStatuses; label: string; color: s
 ];
 
 export function Sidebar({
+  dataSource,
+  onDataSourceChange,
   topology,
+  initxTopology,
   selectedProject,
   onProjectChange,
   search,
@@ -54,17 +73,13 @@ export function Sidebar({
   onVisibleTypesChange,
   visibleStatuses,
   onVisibleStatusesChange,
+  initxVisibleTypes,
+  onInitxVisibleTypesChange,
 }: Props) {
   const { isDark, toggleDark } = useTheme();
   const t = isDark ? THEME.dark : THEME.light;
 
-  const counts = {
-    loadBalancers:   topology.load_balancers.length,
-    backendServices: topology.backend_services.length,
-    instanceGroups:  topology.instance_groups.length,
-    instances:       topology.instances.length,
-    healthChecks:    topology.health_checks.length,
-  };
+  const isGcp = dataSource === 'gcp';
 
   return (
     <div style={{
@@ -103,31 +118,61 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Project Selector */}
-      <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
-        <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
-          Project
-        </div>
-        <select
-          value={selectedProject}
-          onChange={e => onProjectChange(e.target.value)}
-          style={{
-            width: '100%',
-            padding: '6px 8px',
-            fontSize: 12,
-            fontFamily: 'monospace',
-            border: `1px solid ${t.border}`,
-            borderRadius: 4,
-            background: t.inputBg,
-            color: t.inputText,
-            cursor: 'pointer',
-          }}
-        >
-          {AVAILABLE_PROJECTS.map(p => (
-            <option key={p} value={p}>{p}</option>
-          ))}
-        </select>
+      {/* Data Source Switcher */}
+      <div style={{ display: 'flex', borderBottom: `1px solid ${t.border}` }}>
+        {(['gcp', 'initx'] as DataSource[]).map(source => (
+          <button
+            key={source}
+            onClick={() => onDataSourceChange(source)}
+            style={{
+              flex: 1,
+              padding: '10px 16px',
+              background: 'none',
+              border: 'none',
+              borderBottom: dataSource === source
+                ? '2px solid #3b82f6'
+                : '2px solid transparent',
+              color: dataSource === source ? t.textPrimary : t.textMuted,
+              fontWeight: dataSource === source ? 700 : 400,
+              cursor: 'pointer',
+              fontFamily: 'monospace',
+              fontSize: 12,
+              letterSpacing: '0.5px',
+              textTransform: 'uppercase',
+            }}
+          >
+            {source}
+          </button>
+        ))}
       </div>
+
+      {/* GCP: Project Selector */}
+      {isGcp && (
+        <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
+          <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+            Project
+          </div>
+          <select
+            value={selectedProject}
+            onChange={e => onProjectChange(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '6px 8px',
+              fontSize: 12,
+              fontFamily: 'monospace',
+              border: `1px solid ${t.border}`,
+              borderRadius: 4,
+              background: t.inputBg,
+              color: t.inputText,
+              cursor: 'pointer',
+            }}
+          >
+            {AVAILABLE_PROJECTS.map(p => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Search */}
       <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
@@ -153,96 +198,153 @@ export function Sidebar({
         />
       </div>
 
-      {/* Resource Counts */}
+      {/* Inventory */}
       <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
         <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
-          Project Inventory
+          {isGcp ? 'Project Inventory' : 'initx Inventory'}
         </div>
-        {[
-          { label: 'Load Balancers',   count: counts.loadBalancers,   color: NODE_COLORS.lb },
-          { label: 'Backend Services', count: counts.backendServices, color: NODE_COLORS.backendService },
-          { label: 'Instance Groups',  count: counts.instanceGroups,  color: NODE_COLORS.instanceGroup },
-          { label: 'Instances',        count: counts.instances,       color: '#64748b' },
-          { label: 'Health Checks',    count: counts.healthChecks,    color: NODE_COLORS.healthCheck },
-        ].map(item => (
-          <div key={item.label} style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '4px 0',
-          }}>
-            <span style={{ color: t.textSecond }}>{item.label}</span>
-            <span style={{
-              color: item.color,
-              fontWeight: 600,
-              background: `${item.color}15`,
-              padding: '1px 8px',
-              borderRadius: 10,
-              fontSize: 11,
-            }}>
-              {item.count}
-            </span>
-          </div>
-        ))}
+        {isGcp && topology ? (
+          <>
+            {[
+              { label: 'Load Balancers',   count: topology.load_balancers.length,   color: NODE_COLORS.lb },
+              { label: 'Backend Services', count: topology.backend_services.length, color: NODE_COLORS.backendService },
+              { label: 'Instance Groups',  count: topology.instance_groups.length,  color: NODE_COLORS.instanceGroup },
+              { label: 'Instances',        count: topology.instances.length,        color: '#64748b' },
+              { label: 'Health Checks',    count: topology.health_checks.length,    color: NODE_COLORS.healthCheck },
+            ].map(item => (
+              <div key={item.label} style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '4px 0',
+              }}>
+                <span style={{ color: t.textSecond }}>{item.label}</span>
+                <span style={{
+                  color: item.color,
+                  fontWeight: 600,
+                  background: `${item.color}15`,
+                  padding: '1px 8px',
+                  borderRadius: 10,
+                  fontSize: 11,
+                }}>
+                  {item.count}
+                </span>
+              </div>
+            ))}
+          </>
+        ) : !isGcp && initxTopology ? (
+          <>
+            {[
+              { label: 'Host Rules',   count: initxTopology.host_rules.length,  color: INITX_NODE_COLORS.initxHostRule },
+              { label: 'Supervisors',  count: initxTopology.host_rules.reduce((sum, r) => sum + (r.supervisor?.length ?? 0), 0), color: INITX_NODE_COLORS.initxSupervisor },
+              { label: 'App Configs',  count: initxTopology.app_configs.length, color: INITX_NODE_COLORS.initxAppConfig },
+              { label: 'Includes',     count: initxTopology.includes.length,    color: INITX_NODE_COLORS.initxInclude },
+              { label: 'Mods',         count: initxTopology.app_configs.reduce((sum, ac) => sum + (ac.mods?.length ?? 0), 0), color: INITX_NODE_COLORS.initxMod },
+            ].map(item => (
+              <div key={item.label} style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '4px 0',
+              }}>
+                <span style={{ color: t.textSecond }}>{item.label}</span>
+                <span style={{
+                  color: item.color,
+                  fontWeight: 600,
+                  background: `${item.color}15`,
+                  padding: '1px 8px',
+                  borderRadius: 10,
+                  fontSize: 11,
+                }}>
+                  {item.count}
+                </span>
+              </div>
+            ))}
+          </>
+        ) : null}
       </div>
 
       {/* Resource Type Filters */}
-      <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
+      <div style={{ padding: '12px 16px', borderBottom: isGcp ? `1px solid ${t.border}` : 'none' }}>
         <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
           Show Resource Types
         </div>
-        {TYPE_FILTER_ITEMS.map(item => (
-          <label key={item.key} style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '3px 0',
-            cursor: 'pointer',
-            color: visibleTypes[item.key] ? t.textSecond : t.textMuted,
-          }}>
-            <input
-              type="checkbox"
-              checked={visibleTypes[item.key]}
-              onChange={() => onVisibleTypesChange({ ...visibleTypes, [item.key]: !visibleTypes[item.key] })}
-              style={{ accentColor: item.color }}
-            />
-            <span style={{ color: item.color, fontSize: 13 }}>{item.icon}</span>
-            <span>{item.label}</span>
-          </label>
-        ))}
+        {isGcp ? (
+          TYPE_FILTER_ITEMS.map(item => (
+            <label key={item.key} style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '3px 0',
+              cursor: 'pointer',
+              color: visibleTypes[item.key] ? t.textSecond : t.textMuted,
+            }}>
+              <input
+                type="checkbox"
+                checked={visibleTypes[item.key]}
+                onChange={() => onVisibleTypesChange({ ...visibleTypes, [item.key]: !visibleTypes[item.key] })}
+                style={{ accentColor: item.color }}
+              />
+              <span style={{ color: item.color, fontSize: 13 }}>{item.icon}</span>
+              <span>{item.label}</span>
+            </label>
+          ))
+        ) : (
+          INITX_TYPE_FILTER_ITEMS.map(item => (
+            <label key={item.key} style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '3px 0',
+              cursor: 'pointer',
+              color: initxVisibleTypes[item.key] ? t.textSecond : t.textMuted,
+            }}>
+              <input
+                type="checkbox"
+                checked={initxVisibleTypes[item.key]}
+                onChange={() => onInitxVisibleTypesChange({ ...initxVisibleTypes, [item.key]: !initxVisibleTypes[item.key] })}
+                style={{ accentColor: item.color }}
+              />
+              <span style={{ color: item.color, fontSize: 13 }}>{item.icon}</span>
+              <span>{item.label}</span>
+            </label>
+          ))
+        )}
       </div>
 
-      {/* VM Status Filters */}
-      <div style={{ padding: '12px 16px' }}>
-        <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
-          VM Status
+      {/* VM Status Filters (GCP only) */}
+      {isGcp && (
+        <div style={{ padding: '12px 16px' }}>
+          <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
+            VM Status
+          </div>
+          {STATUS_FILTER_ITEMS.map(item => (
+            <label key={item.key} style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '3px 0',
+              cursor: 'pointer',
+              color: visibleStatuses[item.key] ? t.textSecond : t.textMuted,
+            }}>
+              <input
+                type="checkbox"
+                checked={visibleStatuses[item.key]}
+                onChange={() => onVisibleStatusesChange({ ...visibleStatuses, [item.key]: !visibleStatuses[item.key] })}
+                style={{ accentColor: item.color }}
+              />
+              <span style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: item.color,
+                display: 'inline-block',
+              }} />
+              <span>{item.label}</span>
+            </label>
+          ))}
         </div>
-        {STATUS_FILTER_ITEMS.map(item => (
-          <label key={item.key} style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '3px 0',
-            cursor: 'pointer',
-            color: visibleStatuses[item.key] ? t.textSecond : t.textMuted,
-          }}>
-            <input
-              type="checkbox"
-              checked={visibleStatuses[item.key]}
-              onChange={() => onVisibleStatusesChange({ ...visibleStatuses, [item.key]: !visibleStatuses[item.key] })}
-              style={{ accentColor: item.color }}
-            />
-            <span style={{
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              background: item.color,
-              display: 'inline-block',
-            }} />
-            <span>{item.label}</span>
-          </label>
-        ))}
-      </div>
+      )}
     </div>
   );
 }

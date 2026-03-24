@@ -1,4 +1,4 @@
-import { NODE_COLORS, STATUS_COLORS, THEME } from '../utils/constants';
+import { NODE_COLORS, STATUS_COLORS, INITX_NODE_COLORS, THEME } from '../utils/constants';
 import { useTheme } from '../utils/theme';
 import type {
   EmbeddedLoadBalancer,
@@ -7,15 +7,27 @@ import type {
   Instance,
   HealthCheck,
 } from '../types/topology';
+import type {
+  HostRule,
+  Supervisor,
+  AppConfig,
+  Mod,
+} from '../types/initx';
 
-export type ResourceType = 'lb' | 'backendService' | 'instanceGroup' | 'instance' | 'healthCheck';
+export type ResourceType =
+  | 'lb' | 'backendService' | 'instanceGroup' | 'instance' | 'healthCheck'
+  | 'initxHostRule' | 'initxSupervisor' | 'initxAppConfig' | 'initxInclude' | 'initxMod';
 
 export type ResourceData =
   | EmbeddedLoadBalancer
   | EmbeddedBackendService
   | EmbeddedInstanceGroup
   | Instance
-  | HealthCheck;
+  | HealthCheck
+  | HostRule
+  | Supervisor
+  | AppConfig
+  | Mod;
 
 export interface SelectedResource {
   type: ResourceType;
@@ -28,15 +40,20 @@ interface Field {
 }
 
 const TYPE_META: Record<ResourceType, { label: string; icon: string }> = {
-  lb:             { label: 'Load Balancer',   icon: '⬡' },
-  backendService: { label: 'Backend Service', icon: '◆' },
-  instanceGroup:  { label: 'Instance Group',  icon: '▣' },
-  instance:       { label: 'Instance',        icon: '●' },
-  healthCheck:    { label: 'Health Check',    icon: '♥' },
+  lb:              { label: 'Load Balancer',   icon: '⬡' },
+  backendService:  { label: 'Backend Service', icon: '◆' },
+  instanceGroup:   { label: 'Instance Group',  icon: '▣' },
+  instance:        { label: 'Instance',        icon: '●' },
+  healthCheck:     { label: 'Health Check',    icon: '♥' },
+  initxHostRule:   { label: 'Host Rule',       icon: '◈' },
+  initxSupervisor: { label: 'Supervisor',      icon: '▸' },
+  initxAppConfig:  { label: 'App Config',      icon: '◇' },
+  initxInclude:    { label: 'Include',         icon: '↗' },
+  initxMod:        { label: 'Mod',             icon: '⬡' },
 };
 
 function getFields(type: ResourceType, data: ResourceData): Field[] {
-  const d = data as Record<string, unknown>;
+  const d = data as unknown as Record<string, unknown>;
   switch (type) {
     case 'lb':
       return [
@@ -83,15 +100,92 @@ function getFields(type: ResourceType, data: ResourceData): Field[] {
         { label: 'Healthy Threshold',   value: d.healthy_threshold as number },
         { label: 'Unhealthy Threshold', value: d.unhealthy_threshold as number },
       ];
+    case 'initxHostRule':
+      return [
+        { label: 'Pattern',     value: d.pattern as string },
+        { label: 'Continue',    value: d.continue ? 'yes' : 'no' },
+        { label: 'Run Scripts', value: (d.run as unknown[] | null)?.length ?? 0 },
+        { label: 'Registry',    value: d.registry as string },
+      ];
+    case 'initxSupervisor':
+      return [
+        { label: 'Name',         value: d.name as string },
+        { label: 'Remove',       value: d.remove ? 'yes' : 'no' },
+        { label: 'Host Pattern', value: d.hostPattern as string },
+      ];
+    case 'initxAppConfig':
+      return [
+        { label: 'Name',        value: d.name as string },
+        { label: 'Includes',    value: (d.use as unknown[] | undefined)?.length ?? 0 },
+        { label: 'Apt Install', value: ((d.apt as { install?: string[] } | undefined)?.install?.length ?? 0) },
+        { label: 'Apt Purge',   value: ((d.apt as { purge?: string[] } | undefined)?.purge?.length ?? 0) },
+        { label: 'Mods',        value: (d.mods as unknown[] | undefined)?.length ?? 0 },
+        { label: 'Users',       value: (d.users as unknown[] | undefined)?.length ?? 0 },
+        { label: 'Paths',       value: (d.paths as unknown[] | undefined)?.length ?? 0 },
+      ];
+    case 'initxInclude':
+      return [
+        { label: 'Name',        value: d.name as string },
+        { label: 'Source',       value: d.source as string },
+        { label: 'Apt Install', value: ((d.apt as { install?: string[] } | undefined)?.install?.length ?? 0) },
+      ];
+    case 'initxMod':
+      return [
+        { label: 'Name',    value: d.name as string },
+        { label: 'Version', value: d.version as string },
+      ];
   }
 }
 
 function getHeaderColor(type: ResourceType, data: ResourceData): string {
   if (type === 'instance') {
-    const status = (data as Record<string, unknown>).status as string;
+    const status = (data as unknown as Record<string, unknown>).status as string;
     return STATUS_COLORS[status as keyof typeof STATUS_COLORS] ?? '#94a3b8';
   }
+  if (type in INITX_NODE_COLORS) {
+    return INITX_NODE_COLORS[type as keyof typeof INITX_NODE_COLORS];
+  }
   return NODE_COLORS[type as keyof typeof NODE_COLORS] ?? '#94a3b8';
+}
+
+interface ListSection {
+  label: string;
+  items: string[];
+}
+
+function getListSections(type: ResourceType, data: ResourceData): ListSection[] {
+  const d = data as unknown as Record<string, unknown>;
+  const sections: ListSection[] = [];
+  switch (type) {
+    case 'initxHostRule': {
+      const run = d.run as string[] | null;
+      if (run?.length) sections.push({ label: 'Run Scripts', items: run });
+      break;
+    }
+    case 'initxAppConfig': {
+      const apt = d.apt as { install?: string[]; purge?: string[] } | undefined;
+      const use = d.use as { name: string }[] | undefined;
+      const paths = d.paths as { path: string; uid?: number; gid?: number }[] | undefined;
+      const users = d.users as { name: string; uid?: number; gid?: number }[] | undefined;
+      const mods = d.mods as { name: string; version: string }[] | undefined;
+      if (use?.length) sections.push({ label: 'Includes', items: use.map(i => i.name) });
+      if (apt?.install?.length) sections.push({ label: 'Apt Install', items: apt.install });
+      if (apt?.purge?.length) sections.push({ label: 'Apt Purge', items: apt.purge });
+      if (mods?.length) sections.push({ label: 'Mods', items: mods.map(m => `${m.name} ${m.version}`) });
+      if (paths?.length) sections.push({ label: 'Paths', items: paths.map(p => `${p.path} (${p.uid}:${p.gid})`) });
+      if (users?.length) sections.push({ label: 'Users', items: users.map(u => `${u.name} (${u.uid}:${u.gid})`) });
+      break;
+    }
+    case 'initxInclude': {
+      const apt = d.apt as { install?: string[]; purge?: string[] } | undefined;
+      if (apt?.install?.length) sections.push({ label: 'Apt Install', items: apt.install });
+      if (apt?.purge?.length) sections.push({ label: 'Apt Purge', items: apt.purge });
+      break;
+    }
+    default:
+      break;
+  }
+  return sections;
 }
 
 interface Props {
@@ -106,7 +200,9 @@ export function DetailPanel({ selected, onClose }: Props) {
   const meta        = TYPE_META[type];
   const fields      = getFields(type, data);
   const headerColor = getHeaderColor(type, data);
-  const name        = (data as Record<string, unknown>).name as string;
+  const d           = data as unknown as Record<string, unknown>;
+  const name        = (d.name as string) ?? (d.pattern as string);
+  const listSections = getListSections(type, data);
 
   return (
     <div style={{
@@ -153,7 +249,7 @@ export function DetailPanel({ selected, onClose }: Props) {
       </div>
 
       {/* Fields */}
-      <div style={{ flex: 1 }}>
+      <div>
         {fields.map((field, i) => (
           <div key={field.label} style={{
             display: 'flex',
@@ -170,8 +266,10 @@ export function DetailPanel({ selected, onClose }: Props) {
               fontSize: 12,
               color: field.label === 'Status'
                 ? STATUS_COLORS[(field.value as string) as keyof typeof STATUS_COLORS] ?? t.textSecond
+                : field.label === 'Remove' && field.value === 'yes'
+                ? '#ef4444'
                 : t.textSecond,
-              fontWeight: field.label === 'Status' ? 600 : 400,
+              fontWeight: field.label === 'Status' || field.label === 'Remove' ? 600 : 400,
               textAlign: 'right',
               wordBreak: 'break-all',
             }}>
@@ -180,6 +278,34 @@ export function DetailPanel({ selected, onClose }: Props) {
           </div>
         ))}
       </div>
+
+      {/* List sections (apt packages, paths, users, scripts, etc.) */}
+      {listSections.map(section => (
+        <div key={section.label} style={{ borderTop: `1px solid ${t.border}` }}>
+          <div style={{
+            padding: '8px 16px',
+            fontSize: 11,
+            fontWeight: 600,
+            color: t.textMuted,
+            textTransform: 'uppercase',
+            letterSpacing: '0.05em',
+            background: t.surface,
+          }}>
+            {section.label} ({section.items.length})
+          </div>
+          {section.items.map((item, i) => (
+            <div key={i} style={{
+              padding: '4px 16px 4px 24px',
+              fontSize: 11,
+              color: t.textSecond,
+              background: i % 2 === 0 ? 'transparent' : t.surface,
+              wordBreak: 'break-all',
+            }}>
+              {item}
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

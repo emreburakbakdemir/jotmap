@@ -32,11 +32,16 @@ function getAccentColor(type: ResourceType, data: unknown): string {
 }
 
 const TYPE_ICONS: Record<ResourceType, string> = {
-  lb:             '⬡',
-  backendService: '◆',
-  instanceGroup:  '▣',
-  instance:       '●',
-  healthCheck:    '♥',
+  lb:              '⬡',
+  backendService:  '◆',
+  instanceGroup:   '▣',
+  instance:        '●',
+  healthCheck:     '♥',
+  initxHostRule:   '◈',
+  initxSupervisor: '▸',
+  initxAppConfig:  '◇',
+  initxInclude:    '↗',
+  initxMod:        '⬡',
 };
 
 interface Props {
@@ -52,7 +57,7 @@ export function ResourceRow({ type, data, indent = 0, selected = false, onSelect
   const t           = isDark ? THEME.dark : THEME.light;
   const accent      = getAccentColor(type, data);
   const chips       = getSummaryChips(type, data);
-  const name        = (data as Record<string, unknown>).name as string;
+  const name        = (data as unknown as Record<string, unknown>).name as string;
   const basePadding = 16 + indent * 20;
 
   return (

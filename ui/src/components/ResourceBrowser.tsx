@@ -38,9 +38,9 @@ function lbMatchesSearch(lb: EmbeddedLoadBalancer, search: string): boolean {
   return false;
 }
 
-function isSelected(selected: SelectedResource | null, type: string, id: number): boolean {
+function isSelected(selected: SelectedResource | null, type: string, id: string | number): boolean {
   if (!selected) return false;
-  return selected.type === type && (selected.data as { id: number }).id === id;
+  return selected.type === type && (selected.data as unknown as { id: string | number }).id === id;
 }
 
 function SectionHeader({
@@ -50,7 +50,7 @@ function SectionHeader({
   icon: string; label: string; color: string;
   count: number; total: number; collapsed: boolean;
   onToggle: () => void;
-  t: typeof THEME.light;
+  t: typeof THEME.light | typeof THEME.dark;
 }) {
   return (
     <div
@@ -114,7 +114,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
   function sel(type: ResourceType, data: SelectedResource['data'], id: string) {
     return () => {
       openChildren(id);
-      onSelect(isSelected(selected, type, (data as { id: number }).id) ? null : { type, data });
+      onSelect(isSelected(selected, type, (data as unknown as { id: number }).id) ? null : { type, data });
     };
   }
 

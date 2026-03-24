@@ -46,7 +46,7 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
   function addNode(id: string, type: ResourceType, data: Record<string, unknown>) {
     if (seenNodes.has(id)) return;
     seenNodes.add(id);
-    const dims = NODE_DIMENSIONS[type];
+    const dims = NODE_DIMENSIONS[type as keyof typeof NODE_DIMENSIONS];
     nodes.push({
       id,
       type,
@@ -144,7 +144,7 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
   });
 
   for (const node of nodes) {
-    const dims = NODE_DIMENSIONS[node.type as ResourceType];
+    const dims = NODE_DIMENSIONS[node.type as keyof typeof NODE_DIMENSIONS];
     g.setNode(node.id, { width: dims.width, height: dims.height });
   }
   for (const edge of edges) {
@@ -155,7 +155,7 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
 
   for (const node of nodes) {
     const pos = g.node(node.id);
-    const dims = NODE_DIMENSIONS[node.type as ResourceType];
+    const dims = NODE_DIMENSIONS[node.type as keyof typeof NODE_DIMENSIONS];
     node.position = {
       x: pos.x - dims.width / 2,
       y: pos.y - dims.height / 2,
