@@ -15,16 +15,16 @@ import { buildInitxGraph } from '../utils/buildInitxGraph';
 import { applyDimming } from '../utils/dimNodes';
 import { useTheme } from '../utils/theme';
 import { THEME } from '../utils/constants';
-import { InitxHostRuleNode } from './nodes/InitxHostRuleNode';
+import { InitxRuleNode } from './nodes/InitxRuleNode';
 import { InitxSupervisorNode } from './nodes/InitxSupervisorNode';
-import { InitxAppConfigNode } from './nodes/InitxAppConfigNode';
+import { PkgxConfigNode } from './nodes/PkgxConfigNode';
 import { InitxIncludeNode } from './nodes/InitxIncludeNode';
 import { InitxModNode } from './nodes/InitxModNode';
 
 const nodeTypes = {
-  initxHostRule: InitxHostRuleNode,
+  initxRule: InitxRuleNode,
   initxSupervisor: InitxSupervisorNode,
-  initxAppConfig: InitxAppConfigNode,
+  pkgxConfig: PkgxConfigNode,
   initxInclude: InitxIncludeNode,
   initxMod: InitxModNode,
 };

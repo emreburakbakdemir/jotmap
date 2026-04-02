@@ -3,7 +3,7 @@ import type { NodeProps } from '@xyflow/react';
 import { INITX_NODE_COLORS, INITX_NODE_BG, INITX_NODE_BG_DARK } from '../../utils/constants';
 import { useTheme } from '../../utils/theme';
 
-export function InitxAppConfigNode({ data }: NodeProps) {
+export function PkgxConfigNode({ data }: NodeProps) {
   const { isDark } = useTheme();
   const dimmed = data.dimmed as boolean | undefined;
   const useCount = (data.use as unknown[] | undefined)?.length ?? 0;
@@ -16,8 +16,8 @@ export function InitxAppConfigNode({ data }: NodeProps) {
 
   return (
     <div style={{
-      background: isDark ? INITX_NODE_BG_DARK.initxAppConfig : INITX_NODE_BG.initxAppConfig,
-      borderLeft: `4px solid ${INITX_NODE_COLORS.initxAppConfig}`,
+      background: isDark ? INITX_NODE_BG_DARK.pkgxConfig : INITX_NODE_BG.pkgxConfig,
+      borderLeft: `4px solid ${INITX_NODE_COLORS.pkgxConfig}`,
       borderRadius: 6,
       padding: '10px 14px',
       width: 200,
@@ -30,7 +30,7 @@ export function InitxAppConfigNode({ data }: NodeProps) {
     }}>
       <Handle type="target" position={Position.Left} />
       <Handle type="source" position={Position.Right} />
-      <div style={{ fontWeight: 700, marginBottom: 4, color: INITX_NODE_COLORS.initxAppConfig, fontSize: 12 }}>
+      <div style={{ fontWeight: 700, marginBottom: 4, color: INITX_NODE_COLORS.pkgxConfig, fontSize: 12 }}>
         {'\u25C7'} {data.name as string}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 10, color: isDark ? '#94a3b8' : '#64748b' }}>

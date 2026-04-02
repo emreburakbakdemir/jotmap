@@ -3,15 +3,15 @@ import type { NodeProps } from '@xyflow/react';
 import { INITX_NODE_COLORS, INITX_NODE_BG, INITX_NODE_BG_DARK } from '../../utils/constants';
 import { useTheme } from '../../utils/theme';
 
-export function InitxHostRuleNode({ data }: NodeProps) {
+export function InitxRuleNode({ data }: NodeProps) {
   const { isDark } = useTheme();
   const dimmed = data.dimmed as boolean | undefined;
   const runCount = (data.run as string[] | null)?.length ?? 0;
 
   return (
     <div style={{
-      background: isDark ? INITX_NODE_BG_DARK.initxHostRule : INITX_NODE_BG.initxHostRule,
-      borderLeft: `4px solid ${INITX_NODE_COLORS.initxHostRule}`,
+      background: isDark ? INITX_NODE_BG_DARK.initxRule : INITX_NODE_BG.initxRule,
+      borderLeft: `4px solid ${INITX_NODE_COLORS.initxRule}`,
       borderRadius: 6,
       padding: '10px 14px',
       width: 220,
@@ -24,7 +24,7 @@ export function InitxHostRuleNode({ data }: NodeProps) {
     }}>
       <Handle type="target" position={Position.Left} style={{ visibility: 'hidden' }} />
       <Handle type="source" position={Position.Right} />
-      <div style={{ fontWeight: 700, marginBottom: 4, color: INITX_NODE_COLORS.initxHostRule, fontSize: 12 }}>
+      <div style={{ fontWeight: 700, marginBottom: 4, color: INITX_NODE_COLORS.initxRule, fontSize: 12 }}>
         {'\u25C8'} {data.pattern as string}
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -33,8 +33,8 @@ export function InitxHostRuleNode({ data }: NodeProps) {
             fontSize: 9,
             padding: '1px 5px',
             borderRadius: 3,
-            background: `${INITX_NODE_COLORS.initxHostRule}20`,
-            color: INITX_NODE_COLORS.initxHostRule,
+            background: `${INITX_NODE_COLORS.initxRule}20`,
+            color: INITX_NODE_COLORS.initxRule,
             fontWeight: 600,
           }}>
             continue

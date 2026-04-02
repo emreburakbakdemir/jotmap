@@ -9,30 +9,30 @@ import (
 )
 
 // reads and unmarshals a host config yaml file
-func ParseHostConfig(path string) ([]rawHostRule, error) {
+func ParseHostConfig(path string) ([]rawInitxRule, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read host config %s: %w", path, err)
 	}
 
-	var rules []rawHostRule
+	var rules []rawInitxRule
 	if err := yaml.Unmarshal(data, &rules); err != nil {
 		return nil, fmt.Errorf("parse host config %s: %w", path, err)
 	}
-	
+
 	return rules, nil
 }
 
-// reads and unmarshals a single app config yaml file
-func ParseAppConfig(path string) (*rawAppConfig, error) {
+// reads and unmarshals a single pkgx config yaml file
+func ParsePkgxConfig(path string) (*rawPkgxConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read app config %s: %w", path, err)
+		return nil, fmt.Errorf("read pkgx config %s: %w", path, err)
 	}
 
-	var cfg rawAppConfig
+	var cfg rawPkgxConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("parse app config %s: %w", path, err)
+		return nil, fmt.Errorf("parse pkgx config %s: %w", path, err)
 	}
 
 	return &cfg, nil
@@ -67,9 +67,9 @@ func IncludeNameFromURI(uri string) string {
 	return uri[idx + 1:]
 }
 
-// converts rawAppConfig into the exported AppConfig struct, it doesnt resolve includes
-func appConfigFromRaw(name string, raw *rawAppConfig) AppConfig {
-	cfg := AppConfig{
+// converts rawPkgxConfig into the exported PkgxConfig struct, it doesnt resolve includes
+func pkgxConfigFromRaw(name string, raw *rawPkgxConfig) PkgxConfig {
+	cfg := PkgxConfig{
 		Name: name,
 		Apt: AptConfig{
 			Install: raw.Apt.Install,
@@ -108,5 +108,3 @@ func appConfigFromRaw(name string, raw *rawAppConfig) AppConfig {
 
 	return cfg
 }
-
-

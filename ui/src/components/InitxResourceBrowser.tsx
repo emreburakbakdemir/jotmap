@@ -1,5 +1,5 @@
-import { useState, useMemo } from 'react';
-import type { InitxTopology, HostRule } from '../types/initx';
+import { useState, useMemo, useEffect } from 'react';
+import type { InitxTopology, InitxRule } from '../types/initx';
 import type { InitxVisibleTypes } from '../hooks/useInitxFilters';
 import type { SelectedResource, ResourceType } from './DetailPanel';
 import { INITX_NODE_COLORS, THEME } from '../utils/constants';
@@ -18,14 +18,14 @@ function matches(name: string, search: string): boolean {
   return name.toLowerCase().includes(search.toLowerCase());
 }
 
-function ruleMatchesSearch(rule: HostRule, search: string): boolean {
+function ruleMatchesSearch(rule: InitxRule, search: string): boolean {
   if (search.length <= 1) return true;
   if (matches(rule.pattern, search)) return true;
   if (rule.supervisor?.some(sv => matches(sv.name, search))) return true;
-  if (rule.app_config) {
-    if (matches(rule.app_config.name, search)) return true;
-    if (rule.app_config.use?.some(inc => matches(inc.name, search))) return true;
-    if (rule.app_config.mods?.some(mod => matches(mod.name, search))) return true;
+  if (rule.pkgx_config) {
+    if (matches(rule.pkgx_config.name, search)) return true;
+    if (rule.pkgx_config.use?.some(inc => matches(inc.name, search))) return true;
+    if (rule.pkgx_config.mods?.some(mod => matches(mod.name, search))) return true;
   }
   return false;
 }
@@ -172,15 +172,15 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
 
   // --- filtered data ---
   const visibleRules = useMemo(
-    () => topology.host_rules.filter(r => ruleMatchesSearch(r, search)),
+    () => topology.initx_rules.filter(r => ruleMatchesSearch(r, search)),
     [topology, search],
   );
 
   const allSupervisors = useMemo(() => {
-    const result: { sv: { name: string; remove: boolean; hostPattern: string }; rule: HostRule }[] = [];
-    for (const rule of topology.host_rules) {
+    const result: { sv: { name: string; remove: boolean; hostPattern: string } }[] = [];
+    for (const rule of topology.initx_rules) {
       for (const sv of rule.supervisor ?? []) {
-        result.push({ sv: { ...sv, hostPattern: rule.pattern }, rule });
+        result.push({ sv: { ...sv, hostPattern: rule.pattern } });
       }
     }
     return result;
@@ -191,8 +191,8 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
     [allSupervisors, search],
   );
 
-  const visibleAppConfigs = useMemo(
-    () => topology.app_configs.filter(ac => matches(ac.name, search)),
+  const visiblePkgxConfigs = useMemo(
+    () => topology.pkgx_configs.filter(pc => matches(pc.name, search)),
     [topology, search],
   );
 
@@ -204,8 +204,8 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
   const allMods = useMemo(() => {
     const seen = new Set<string>();
     const result: { name: string; version: string }[] = [];
-    for (const ac of topology.app_configs) {
-      for (const mod of ac.mods ?? []) {
+    for (const pc of topology.pkgx_configs) {
+      for (const mod of pc.mods ?? []) {
         if (!seen.has(mod.name)) {
           seen.add(mod.name);
           result.push(mod);
@@ -220,41 +220,40 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
     [allMods, search],
   );
 
-  // Auto-expand matching paths
-  useMemo(() => {
+  useEffect(() => {
     if (search.length <= 1) return;
     const toOpen = new Set<string>();
     visibleRules.forEach((rule, i) => {
-      const ruleId = `hr-${i}`;
+      const ruleId = `ir-${i}`;
       toOpen.add(ruleId);
-      if (rule.app_config) {
-        const acId = `ac-tree-${ruleId}-${rule.app_config.name}`;
-        if (rule.app_config.use?.some(inc => matches(inc.name, search)) ||
-            rule.app_config.mods?.some(mod => matches(mod.name, search))) {
-          toOpen.add(acId);
+      if (rule.pkgx_config) {
+        const pcId = `pkgx-tree-${ruleId}-${rule.pkgx_config.name}`;
+        if (rule.pkgx_config.use?.some(inc => matches(inc.name, search)) ||
+            rule.pkgx_config.mods?.some(mod => matches(mod.name, search))) {
+          toOpen.add(pcId);
         }
       }
     });
     setOpenIds(prev => new Set([...prev, ...toOpen]));
-  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [search, visibleRules]);
 
   const noMatch = <div style={{ padding: '12px 16px', fontSize: 11, color: t.textMuted }}>No matches</div>;
 
   return (
     <div style={{ flex: 1, height: '100%', overflowY: 'auto', background: t.surface, fontFamily: 'monospace' }}>
 
-      {/* ── 1. HOST RULES (nested tree) ── */}
-      {visibleTypes.initxHostRule && <>
+      {/* -- 1. INITX RULES (nested tree) -- */}
+      {visibleTypes.initxRule && <>
         <SectionHeader
-          icon="◈" label="Host Rules" color={INITX_NODE_COLORS.initxHostRule}
-          count={visibleRules.length} total={topology.host_rules.length}
-          collapsed={!!collapsed['hr']} onToggle={() => toggleSection('hr')} t={t}
+          icon="◈" label="Initx Rules" color={INITX_NODE_COLORS.initxRule}
+          count={visibleRules.length} total={topology.initx_rules.length}
+          collapsed={!!collapsed['ir']} onToggle={() => toggleSection('ir')} t={t}
         />
-        {!collapsed['hr'] && (
+        {!collapsed['ir'] && (
           <div>
             {visibleRules.length === 0 ? noMatch
               : visibleRules.map((rule, i) => {
-                const ruleId = `hr-${i}`;
+                const ruleId = `ir-${i}`;
                 const ruleOpen = isOpen(ruleId);
                 const runCount = rule.run?.length ?? 0;
                 const chips: string[] = [];
@@ -265,24 +264,24 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                 return (
                   <div key={ruleId} style={{ borderBottom: `1px solid ${t.border}` }}>
                     <div style={{ display: 'flex', alignItems: 'stretch' }}>
-                      {(rule.supervisor?.length || rule.app_config) ? (
+                      {(rule.supervisor?.length || rule.pkgx_config) ? (
                         <button onClick={e => toggleChildren(ruleId, e)}
-                          style={toggleBtnStyle(ruleOpen ? INITX_NODE_COLORS.initxHostRule : t.textMuted, t.border)}>
+                          style={toggleBtnStyle(ruleOpen ? INITX_NODE_COLORS.initxRule : t.textMuted, t.border)}>
                           {ruleOpen ? '▼' : '▶'}
                         </button>
                       ) : (
                         <span style={{ width: 25, flexShrink: 0 }} />
                       )}
                       <div style={{ flex: 1 }}>
-                        <Row icon="◈" name={rule.pattern} color={INITX_NODE_COLORS.initxHostRule}
-                          indent={0} selected={isSelected(selected, 'initxHostRule', rule.pattern)}
-                          onClick={sel('initxHostRule', rule as any, ruleId)}
+                        <Row icon="◈" name={rule.pattern} color={INITX_NODE_COLORS.initxRule}
+                          indent={0} selected={isSelected(selected, 'initxRule', rule.pattern)}
+                          onClick={sel('initxRule', rule as any, ruleId)}
                           chips={chips} t={t} />
                       </div>
                     </div>
 
                     {ruleOpen && (
-                      <div style={{ borderLeft: `2px solid ${INITX_NODE_COLORS.initxHostRule}20`, marginLeft: 24 }}>
+                      <div style={{ borderLeft: `2px solid ${INITX_NODE_COLORS.initxRule}20`, marginLeft: 24 }}>
                         {/* Supervisors */}
                         {visibleTypes.initxSupervisor && rule.supervisor?.map(sv => (
                           <Row key={sv.name} icon="▸" name={sv.name}
@@ -294,24 +293,24 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                             t={t} />
                         ))}
 
-                        {/* AppConfig */}
-                        {visibleTypes.initxAppConfig && rule.app_config && (() => {
-                          const ac = rule.app_config!;
-                          const acId = `ac-tree-${ruleId}-${ac.name}`;
-                          const acOpen = isOpen(acId);
-                          const acChips: string[] = [];
-                          const useCount = ac.use?.length ?? 0;
-                          const modCount = ac.mods?.length ?? 0;
-                          const aptInstall = ac.apt?.install?.length ?? 0;
-                          const aptPurge = ac.apt?.purge?.length ?? 0;
-                          const pathCount = ac.paths?.length ?? 0;
-                          const userCount = ac.users?.length ?? 0;
-                          if (useCount > 0) acChips.push(`${useCount} inc`);
-                          if (modCount > 0) acChips.push(`${modCount} mod`);
-                          if (aptInstall > 0) acChips.push(`${aptInstall} apt`);
-                          if (aptPurge > 0) acChips.push(`${aptPurge} purge`);
-                          if (pathCount > 0) acChips.push(`${pathCount} path`);
-                          if (userCount > 0) acChips.push(`${userCount} user`);
+                        {/* PkgxConfig */}
+                        {visibleTypes.pkgxConfig && rule.pkgx_config && (() => {
+                          const pc = rule.pkgx_config!;
+                          const pcId = `pkgx-tree-${ruleId}-${pc.name}`;
+                          const pcOpen = isOpen(pcId);
+                          const pcChips: string[] = [];
+                          const useCount = pc.use?.length ?? 0;
+                          const modCount = pc.mods?.length ?? 0;
+                          const aptInstall = pc.apt?.install?.length ?? 0;
+                          const aptPurge = pc.apt?.purge?.length ?? 0;
+                          const pathCount = pc.paths?.length ?? 0;
+                          const userCount = pc.users?.length ?? 0;
+                          if (useCount > 0) pcChips.push(`${useCount} inc`);
+                          if (modCount > 0) pcChips.push(`${modCount} mod`);
+                          if (aptInstall > 0) pcChips.push(`${aptInstall} apt`);
+                          if (aptPurge > 0) pcChips.push(`${aptPurge} purge`);
+                          if (pathCount > 0) pcChips.push(`${pathCount} path`);
+                          if (userCount > 0) pcChips.push(`${userCount} user`);
 
                           const hasChildren = useCount > 0 || modCount > 0;
 
@@ -319,26 +318,26 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                             <div>
                               <div style={{ display: 'flex', alignItems: 'stretch' }}>
                                 {hasChildren ? (
-                                  <button onClick={e => toggleChildren(acId, e)}
-                                    style={toggleBtnStyle(acOpen ? INITX_NODE_COLORS.initxAppConfig : t.textMuted, t.border)}>
-                                    {acOpen ? '▼' : '▶'}
+                                  <button onClick={e => toggleChildren(pcId, e)}
+                                    style={toggleBtnStyle(pcOpen ? INITX_NODE_COLORS.pkgxConfig : t.textMuted, t.border)}>
+                                    {pcOpen ? '▼' : '▶'}
                                   </button>
                                 ) : (
                                   <span style={{ width: 25, flexShrink: 0 }} />
                                 )}
                                 <div style={{ flex: 1 }}>
-                                  <Row icon="◇" name={ac.name} color={INITX_NODE_COLORS.initxAppConfig}
+                                  <Row icon="◇" name={pc.name} color={INITX_NODE_COLORS.pkgxConfig}
                                     indent={1}
-                                    selected={isSelected(selected, 'initxAppConfig', ac.name)}
-                                    onClick={sel('initxAppConfig', ac as any, acId)}
-                                    chips={acChips} t={t} />
+                                    selected={isSelected(selected, 'pkgxConfig', pc.name)}
+                                    onClick={sel('pkgxConfig', pc as any, pcId)}
+                                    chips={pcChips} t={t} />
                                 </div>
                               </div>
 
-                              {acOpen && (
-                                <div style={{ borderLeft: `2px solid ${INITX_NODE_COLORS.initxAppConfig}20`, marginLeft: 44 }}>
+                              {pcOpen && (
+                                <div style={{ borderLeft: `2px solid ${INITX_NODE_COLORS.pkgxConfig}20`, marginLeft: 44 }}>
                                   {/* Includes */}
-                                  {visibleTypes.initxInclude && ac.use?.map(inc => (
+                                  {visibleTypes.initxInclude && pc.use?.map(inc => (
                                     <Row key={inc.name} icon="↗" name={inc.name}
                                       color={INITX_NODE_COLORS.initxInclude} indent={0}
                                       selected={isSelected(selected, 'initxInclude', inc.name)}
@@ -347,7 +346,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                                       t={t} />
                                   ))}
                                   {/* Mods */}
-                                  {visibleTypes.initxMod && ac.mods?.map(mod => (
+                                  {visibleTypes.initxMod && pc.mods?.map(mod => (
                                     <Row key={mod.name} icon="⬡" name={mod.name}
                                       color={INITX_NODE_COLORS.initxMod} indent={0}
                                       selected={isSelected(selected, 'initxMod', mod.name)}
@@ -370,7 +369,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
         )}
       </>}
 
-      {/* ── 2. SUPERVISORS (flat) ── */}
+      {/* -- 2. SUPERVISORS (flat) -- */}
       {visibleTypes.initxSupervisor && <>
         <SectionHeader
           icon="▸" label="Supervisors" color={INITX_NODE_COLORS.initxSupervisor}
@@ -396,29 +395,29 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
         )}
       </>}
 
-      {/* ── 3. APP CONFIGS (flat) ── */}
-      {visibleTypes.initxAppConfig && <>
+      {/* -- 3. PKGX CONFIGS (flat) -- */}
+      {visibleTypes.pkgxConfig && <>
         <SectionHeader
-          icon="◇" label="App Configs" color={INITX_NODE_COLORS.initxAppConfig}
-          count={visibleAppConfigs.length} total={topology.app_configs.length}
-          collapsed={!!collapsed['ac']} onToggle={() => toggleSection('ac')} t={t}
+          icon="◇" label="Pkgx Configs" color={INITX_NODE_COLORS.pkgxConfig}
+          count={visiblePkgxConfigs.length} total={topology.pkgx_configs.length}
+          collapsed={!!collapsed['pkgx']} onToggle={() => toggleSection('pkgx')} t={t}
         />
-        {!collapsed['ac'] && (
+        {!collapsed['pkgx'] && (
           <div>
-            {visibleAppConfigs.length === 0 ? noMatch
-              : visibleAppConfigs.map(ac => {
+            {visiblePkgxConfigs.length === 0 ? noMatch
+              : visiblePkgxConfigs.map(pc => {
                 const chips: string[] = [];
-                if (ac.use?.length) chips.push(`${ac.use.length} inc`);
-                if (ac.mods?.length) chips.push(`${ac.mods.length} mod`);
-                if (ac.apt?.install?.length) chips.push(`${ac.apt.install.length} apt`);
-                if (ac.apt?.purge?.length) chips.push(`${ac.apt.purge.length} purge`);
-                if (ac.paths?.length) chips.push(`${ac.paths.length} path`);
-                if (ac.users?.length) chips.push(`${ac.users.length} user`);
+                if (pc.use?.length) chips.push(`${pc.use.length} inc`);
+                if (pc.mods?.length) chips.push(`${pc.mods.length} mod`);
+                if (pc.apt?.install?.length) chips.push(`${pc.apt.install.length} apt`);
+                if (pc.apt?.purge?.length) chips.push(`${pc.apt.purge.length} purge`);
+                if (pc.paths?.length) chips.push(`${pc.paths.length} path`);
+                if (pc.users?.length) chips.push(`${pc.users.length} user`);
                 return (
-                  <Row key={ac.name} icon="◇" name={ac.name}
-                    color={INITX_NODE_COLORS.initxAppConfig} indent={0}
-                    selected={isSelected(selected, 'initxAppConfig', ac.name)}
-                    onClick={() => onSelect(isSelected(selected, 'initxAppConfig', ac.name) ? null : { type: 'initxAppConfig', data: ac as any })}
+                  <Row key={pc.name} icon="◇" name={pc.name}
+                    color={INITX_NODE_COLORS.pkgxConfig} indent={0}
+                    selected={isSelected(selected, 'pkgxConfig', pc.name)}
+                    onClick={() => onSelect(isSelected(selected, 'pkgxConfig', pc.name) ? null : { type: 'pkgxConfig', data: pc as any })}
                     chips={chips} t={t} />
                 );
               })}
@@ -426,7 +425,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
         )}
       </>}
 
-      {/* ── 4. INCLUDES (flat) ── */}
+      {/* -- 4. INCLUDES (flat) -- */}
       {visibleTypes.initxInclude && <>
         <SectionHeader
           icon="↗" label="Includes" color={INITX_NODE_COLORS.initxInclude}
@@ -448,7 +447,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
         )}
       </>}
 
-      {/* ── 5. MODS (flat) ── */}
+      {/* -- 5. MODS (flat) -- */}
       {visibleTypes.initxMod && <>
         <SectionHeader
           icon="⬡" label="Mods" color={INITX_NODE_COLORS.initxMod}

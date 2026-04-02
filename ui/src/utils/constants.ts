@@ -81,40 +81,40 @@ export const EDGE_STYLES = {
 // --- initx constants ---
 
 export const INITX_NODE_COLORS = {
-  initxHostRule:   '#3B8BD4',
+  initxRule:       '#3B8BD4',
   initxSupervisor: '#1D9E75',
-  initxAppConfig:  '#7F77DD',
+  pkgxConfig:      '#7F77DD',
   initxInclude:    '#888780',
   initxMod:        '#D85A30',
 } as const;
 
 export const INITX_NODE_BG = {
-  initxHostRule:   '#edf5fc',
+  initxRule:       '#edf5fc',
   initxSupervisor: '#e8f7f1',
-  initxAppConfig:  '#f0eefb',
+  pkgxConfig:      '#f0eefb',
   initxInclude:    '#f2f2f0',
   initxMod:        '#fceee8',
 } as const;
 
 export const INITX_NODE_BG_DARK = {
-  initxHostRule:   '#1a2e4a',
+  initxRule:       '#1a2e4a',
   initxSupervisor: '#0d3329',
-  initxAppConfig:  '#2a2450',
+  pkgxConfig:      '#2a2450',
   initxInclude:    '#2a2a28',
   initxMod:        '#3d1f12',
 } as const;
 
 export const INITX_NODE_DIMENSIONS = {
-  initxHostRule:   { width: 220, height: 80 },
+  initxRule:       { width: 220, height: 80 },
   initxSupervisor: { width: 170, height: 55 },
-  initxAppConfig:  { width: 200, height: 80 },
+  pkgxConfig:      { width: 200, height: 80 },
   initxInclude:    { width: 190, height: 60 },
   initxMod:        { width: 170, height: 50 },
 } as const;
 
 export const INITX_EDGE_STYLES = {
-  'hr-sv':   { stroke: '#3B8BD4', strokeWidth: 1.5 },
-  'hr-ac':   { stroke: '#7F77DD', strokeWidth: 1.5, strokeDasharray: '5,4' },
-  'ac-inc':  { stroke: '#888780', strokeWidth: 1,   strokeDasharray: '4,3' },
-  'ac-mod':  { stroke: '#D85A30', strokeWidth: 1 },
+  'ir-sv':     { stroke: '#3B8BD4', strokeWidth: 1.5 },
+  'ir-pkgx':   { stroke: '#7F77DD', strokeWidth: 1.5, strokeDasharray: '5,4' },
+  'pkgx-inc':  { stroke: '#888780', strokeWidth: 1,   strokeDasharray: '4,3' },
+  'pkgx-mod':  { stroke: '#D85A30', strokeWidth: 1 },
 } as const;

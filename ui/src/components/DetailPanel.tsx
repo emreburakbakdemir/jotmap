@@ -8,15 +8,15 @@ import type {
   HealthCheck,
 } from '../types/topology';
 import type {
-  HostRule,
+  InitxRule,
   Supervisor,
-  AppConfig,
+  PkgxConfig,
   Mod,
 } from '../types/initx';
 
 export type ResourceType =
   | 'lb' | 'backendService' | 'instanceGroup' | 'instance' | 'healthCheck'
-  | 'initxHostRule' | 'initxSupervisor' | 'initxAppConfig' | 'initxInclude' | 'initxMod';
+  | 'initxRule' | 'initxSupervisor' | 'pkgxConfig' | 'initxInclude' | 'initxMod';
 
 export type ResourceData =
   | EmbeddedLoadBalancer
@@ -24,9 +24,9 @@ export type ResourceData =
   | EmbeddedInstanceGroup
   | Instance
   | HealthCheck
-  | HostRule
+  | InitxRule
   | Supervisor
-  | AppConfig
+  | PkgxConfig
   | Mod;
 
 export interface SelectedResource {
@@ -45,9 +45,9 @@ const TYPE_META: Record<ResourceType, { label: string; icon: string }> = {
   instanceGroup:   { label: 'Instance Group',  icon: '▣' },
   instance:        { label: 'Instance',        icon: '●' },
   healthCheck:     { label: 'Health Check',    icon: '♥' },
-  initxHostRule:   { label: 'Host Rule',       icon: '◈' },
+  initxRule:       { label: 'Initx Rule',      icon: '◈' },
   initxSupervisor: { label: 'Supervisor',      icon: '▸' },
-  initxAppConfig:  { label: 'App Config',      icon: '◇' },
+  pkgxConfig:      { label: 'Pkgx Config',     icon: '◇' },
   initxInclude:    { label: 'Include',         icon: '↗' },
   initxMod:        { label: 'Mod',             icon: '⬡' },
 };
@@ -100,7 +100,7 @@ function getFields(type: ResourceType, data: ResourceData): Field[] {
         { label: 'Healthy Threshold',   value: d.healthy_threshold as number },
         { label: 'Unhealthy Threshold', value: d.unhealthy_threshold as number },
       ];
-    case 'initxHostRule':
+    case 'initxRule':
       return [
         { label: 'Pattern',     value: d.pattern as string },
         { label: 'Continue',    value: d.continue ? 'yes' : 'no' },
@@ -113,7 +113,7 @@ function getFields(type: ResourceType, data: ResourceData): Field[] {
         { label: 'Remove',       value: d.remove ? 'yes' : 'no' },
         { label: 'Host Pattern', value: d.hostPattern as string },
       ];
-    case 'initxAppConfig':
+    case 'pkgxConfig':
       return [
         { label: 'Name',        value: d.name as string },
         { label: 'Includes',    value: (d.use as unknown[] | undefined)?.length ?? 0 },
@@ -157,12 +157,12 @@ function getListSections(type: ResourceType, data: ResourceData): ListSection[] 
   const d = data as unknown as Record<string, unknown>;
   const sections: ListSection[] = [];
   switch (type) {
-    case 'initxHostRule': {
+    case 'initxRule': {
       const run = d.run as string[] | null;
       if (run?.length) sections.push({ label: 'Run Scripts', items: run });
       break;
     }
-    case 'initxAppConfig': {
+    case 'pkgxConfig': {
       const apt = d.apt as { install?: string[]; purge?: string[] } | undefined;
       const use = d.use as { name: string }[] | undefined;
       const paths = d.paths as { path: string; uid?: number; gid?: number }[] | undefined;

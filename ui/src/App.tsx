@@ -46,7 +46,7 @@ export default function App() {
   if (error)   return <ErrorCard message={error} onRetry={() => dataSource === 'gcp' ? setSelectedProject(selectedProject) : setDataSource('initx')} />;
 
   if (dataSource === 'gcp' && !gcpTopology?.load_balancers.length) return <EmptyState />;
-  if (dataSource === 'initx' && !initxTopology?.host_rules.length) return <EmptyState />;
+  if (dataSource === 'initx' && !initxTopology?.initx_rules.length) return <EmptyState />;
 
   return (
     <div style={{ display: 'flex', width: '100vw', height: '100vh' }}>

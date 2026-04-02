@@ -47,9 +47,9 @@ const TYPE_FILTER_ITEMS: { key: keyof VisibleTypes; label: string; icon: string;
 ];
 
 const INITX_TYPE_FILTER_ITEMS: { key: keyof InitxVisibleTypes; label: string; icon: string; color: string }[] = [
-  { key: 'initxHostRule',   label: 'Host Rules',   icon: '◈', color: INITX_NODE_COLORS.initxHostRule },
+  { key: 'initxRule',       label: 'Initx Rules',  icon: '◈', color: INITX_NODE_COLORS.initxRule },
   { key: 'initxSupervisor', label: 'Supervisors',  icon: '▸', color: INITX_NODE_COLORS.initxSupervisor },
-  { key: 'initxAppConfig',  label: 'App Configs',  icon: '◇', color: INITX_NODE_COLORS.initxAppConfig },
+  { key: 'pkgxConfig',      label: 'Pkgx Configs', icon: '◇', color: INITX_NODE_COLORS.pkgxConfig },
   { key: 'initxInclude',    label: 'Includes',     icon: '↗', color: INITX_NODE_COLORS.initxInclude },
   { key: 'initxMod',        label: 'Mods',         icon: '⬡', color: INITX_NODE_COLORS.initxMod },
 ];
@@ -235,11 +235,11 @@ export function Sidebar({
         ) : !isGcp && initxTopology ? (
           <>
             {[
-              { label: 'Host Rules',   count: initxTopology.host_rules.length,  color: INITX_NODE_COLORS.initxHostRule },
-              { label: 'Supervisors',  count: initxTopology.host_rules.reduce((sum, r) => sum + (r.supervisor?.length ?? 0), 0), color: INITX_NODE_COLORS.initxSupervisor },
-              { label: 'App Configs',  count: initxTopology.app_configs.length, color: INITX_NODE_COLORS.initxAppConfig },
+              { label: 'Initx Rules',  count: initxTopology.initx_rules.length,  color: INITX_NODE_COLORS.initxRule },
+              { label: 'Supervisors',  count: initxTopology.initx_rules.reduce((sum, r) => sum + (r.supervisor?.length ?? 0), 0), color: INITX_NODE_COLORS.initxSupervisor },
+              { label: 'Pkgx Configs', count: initxTopology.pkgx_configs.length, color: INITX_NODE_COLORS.pkgxConfig },
               { label: 'Includes',     count: initxTopology.includes.length,    color: INITX_NODE_COLORS.initxInclude },
-              { label: 'Mods',         count: initxTopology.app_configs.reduce((sum, ac) => sum + (ac.mods?.length ?? 0), 0), color: INITX_NODE_COLORS.initxMod },
+              { label: 'Mods',         count: initxTopology.pkgx_configs.reduce((sum, pc) => sum + (pc.mods?.length ?? 0), 0), color: INITX_NODE_COLORS.initxMod },
             ].map(item => (
               <div key={item.label} style={{
                 display: 'flex',

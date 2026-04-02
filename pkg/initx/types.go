@@ -1,20 +1,20 @@
 package initx
 
 type InitxTopology struct {
-	Source     string      `json:"source"` // path to the host config file
-	HostRules  []HostRule  `json:"host_rules"`
-	AppConfigs []AppConfig `json:"app_configs"`
-	Includes   []AppConfig `json:"includes"`
+	Source      string       `json:"source"` // path to the host config file
+	InitxRules  []InitxRule  `json:"initx_rules"`
+	PkgxConfigs []PkgxConfig `json:"pkgx_configs"`
+	Includes    []PkgxConfig `json:"includes"`
 }
 
-// HostRule represents a single hostname-matching rule from the host config
-type HostRule struct {
+// InitxRule represents a single hostname-matching rule from the host config
+type InitxRule struct {
 	Pattern    string       `json:"pattern"` // hostname glob
 	Continue   bool         `json:"continue"` // controls rule evaluation flow
 	Run        []string     `json:"run"`
 	Registry   string       `json:"registry,omitempty"`
 	Supervisor []Supervisor `json:"supervisor,omitempty"`
-	AppConfig  *AppConfig   `json:"app_config,omitempty"`
+	PkgxConfig *PkgxConfig  `json:"pkgx_config,omitempty"`
 }
 
 // Supervisor represents a supervisor service entry.
@@ -23,12 +23,12 @@ type Supervisor struct {
 	Remove bool   `json:"remove"` // for "rm:" prefix
 }
 
-// AppConfig represents a parsed app/registry config file.
-type AppConfig struct {
-	Name   string      `json:"name"`
-	Source string      `json:"source,omitempty"`
-	Use    []AppConfig `json:"use,omitempty"` // contains nested AppConfig values
-	Apt    AptConfig   `json:"apt,omitempty"`
+// PkgxConfig represents a parsed pkgx app/registry config file.
+type PkgxConfig struct {
+	Name   string       `json:"name"`
+	Source string       `json:"source,omitempty"`
+	Use    []PkgxConfig `json:"use,omitempty"` // contains nested PkgxConfig values
+	Apt    AptConfig    `json:"apt,omitempty"`
 	Paths  []PathConfig `json:"paths,omitempty"`
 	Users  []UserConfig `json:"users,omitempty"`
 	Mods   []Mod        `json:"mods,omitempty"`
@@ -62,7 +62,7 @@ type Mod struct {
 
 // --- Raw YAML structs (unexported, used only during parsing) ---
 
-type rawHostRule struct {
+type rawInitxRule struct {
 	Hostname   string   `yaml:"hostname"`
 	Continue   bool     `yaml:"continue"`
 	Run        []string `yaml:"run"`
@@ -70,7 +70,7 @@ type rawHostRule struct {
 	Supervisor []string `yaml:"supervisor"`
 }
 
-type rawAppConfig struct {
+type rawPkgxConfig struct {
 	Use  []string `yaml:"use"`
 	Apt  struct {
 		Install []string `yaml:"install"`

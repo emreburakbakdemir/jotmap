@@ -1,6 +1,9 @@
 package initx
 
-import "fmt"
+import (
+	"fmt"
+	"os"
+)
 
 // Discovery orchestrates initx config parsing and resolution.
 type Discovery struct {
@@ -18,60 +21,59 @@ func New(hostConfigPath string, resolver *Resolver) *Discovery {
 
 // ParseAll runs the full pipeline: parse -> resolve -> embed -> return topology
 func (d *Discovery) ParseAll() (*InitxTopology, error) {
-	fmt.Printf("parsing host config: %s\n", d.hostConfigPath)
+	fmt.Fprintf(os.Stderr, "parsing host config: %s\n", d.hostConfigPath)
 
-	// 1. parse raw host rules from yaml
+	fmt.Fprintln(os.Stderr, "\tDiscovering pkgx configs...")
+	if err := d.resolver.DiscoverAllPkgxConfigs(); err != nil {
+		fmt.Fprintf(os.Stderr, "\twarning: pkgx config discovery failed: %v\n", err)
+	}
+
 	rawRules, err := ParseHostConfig(d.hostConfigPath)
 	if err != nil {
 		return nil, err
 	}
-	fmt.Printf("	Found %d host rules\n", len(rawRules))
+	fmt.Fprintf(os.Stderr, "\tFound %d initx rules\n", len(rawRules))
 
-	// 2. convert raw rules to exported HostRule structs
-	hostRules := make([]HostRule, 0, len(rawRules))
+	initxRules := make([]InitxRule, 0, len(rawRules))
 	for _, raw := range rawRules {
-		rule := HostRule{
-			Pattern:		raw.Hostname,
-			Continue:		raw.Continue,
-			Run:			raw.Run,
-			Registry:		raw.Registry,
-			Supervisor:		supervisorFromRaw(raw.Supervisor),
+		rule := InitxRule{
+			Pattern:    raw.Hostname,
+			Continue:   raw.Continue,
+			Run:        raw.Run,
+			Registry:   raw.Registry,
+			Supervisor: supervisorFromRaw(raw.Supervisor),
 		}
 
-		// 3. for each rule with a registry, resolve the app config
 		if raw.Registry != "" {
-			fmt.Printf("	Resolving registry: %s\n", raw.Registry)
-			
-			appCfg, err := d.resolver.ResolveAppConfig(raw.Registry)
+			fmt.Fprintf(os.Stderr, "\tResolving registry: %s\n", raw.Registry)
+			pkgxCfg, err := d.resolver.ResolvePkgxConfig(raw.Registry)
 			if err != nil {
-				fmt.Printf("warning: couldnt resolve registry %s: %v\n", raw.Registry, err)
+				fmt.Fprintf(os.Stderr, "\twarning: couldnt resolve registry %s: %v\n", raw.Registry, err)
 			} else {
-				rule.AppConfig = appCfg
+				rule.PkgxConfig = pkgxCfg
 			}
 		}
 
-		hostRules = append(hostRules, rule)
+		initxRules = append(initxRules, rule)
 	}
 
-	// 4. collect flat inventory lists from resolver cache
-	appConfigs, includes := d.resolver.AllCached()
+	pkgxConfigs, includes := d.resolver.AllCached()
 
 	totalSupervisors := 0
-	for _, r := range hostRules {
+	for _, r := range initxRules {
 		totalSupervisors += len(r.Supervisor)
 	}
 
-	fmt.Printf("\nParsing complete:\n")
-	fmt.Printf("  Host Rules:   %d\n", len(hostRules))
-	fmt.Printf("  Supervisors:  %d\n", totalSupervisors)
-	fmt.Printf("  App Configs:  %d\n", len(appConfigs))
-	fmt.Printf("  Includes:     %d\n", len(includes))
+	fmt.Fprintf(os.Stderr, "\nParsing complete:\n")
+	fmt.Fprintf(os.Stderr, "  Initx Rules:  %d\n", len(initxRules))
+	fmt.Fprintf(os.Stderr, "  Supervisors:  %d\n", totalSupervisors)
+	fmt.Fprintf(os.Stderr, "  Pkgx Configs: %d\n", len(pkgxConfigs))
+	fmt.Fprintf(os.Stderr, "  Includes:     %d\n", len(includes))
 
 	return &InitxTopology{
-		Source:     d.hostConfigPath,
-		HostRules:  hostRules,
-		AppConfigs: appConfigs,
-		Includes:   includes,
+		Source:      d.hostConfigPath,
+		InitxRules:  initxRules,
+		PkgxConfigs: pkgxConfigs,
+		Includes:    includes,
 	}, nil
-
 }

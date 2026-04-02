@@ -1,6 +1,6 @@
 import type { Node, Edge } from '@xyflow/react';
 import dagre from '@dagrejs/dagre';
-import type { InitxTopology } from '../types/initx';
+import type { InitxTopology, PkgxConfig } from '../types/initx';
 import type { InitxVisibleTypes } from '../hooks/useInitxFilters';
 import type { ResourceType } from '../components/DetailPanel';
 import { INITX_NODE_DIMENSIONS, INITX_EDGE_STYLES } from './constants';
@@ -11,9 +11,9 @@ export interface BuildInitxGraphOptions {
   visibleTypes: InitxVisibleTypes;
 }
 
-function matches(name: string, search: string): boolean {
-  if (!search) return true;
-  return name.toLowerCase().includes(search.toLowerCase());
+function matches(name: string, lowerSearch: string): boolean {
+  if (!lowerSearch) return true;
+  return name.toLowerCase().includes(lowerSearch);
 }
 
 function makeEdge(
@@ -36,7 +36,8 @@ function makeEdge(
 }
 
 export function buildInitxGraph(opts: BuildInitxGraphOptions): { nodes: Node[]; edges: Edge[] } {
-  const { topology, search, visibleTypes } = opts;
+  const { topology, visibleTypes } = opts;
+  const lowerSearch = opts.search.toLowerCase();
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   const seenNodes = new Set<string>();
@@ -63,80 +64,86 @@ export function buildInitxGraph(opts: BuildInitxGraphOptions): { nodes: Node[]; 
     edges.push(makeEdge(source, target, type));
   }
 
-  for (let i = 0; i < topology.host_rules.length; i++) {
-    const rule = topology.host_rules[i];
-    if (!visibleTypes.initxHostRule) continue;
-
-    // Check if this rule or any descendant matches search
-    if (search && !matches(rule.pattern, search)) {
-      const hasSvMatch = rule.supervisor?.some(sv => matches(sv.name, search)) ?? false;
-      const hasAcMatch = rule.app_config ? matches(rule.app_config.name, search) : false;
-      const hasIncMatch = rule.app_config?.use?.some(inc => matches(inc.name, search)) ?? false;
-      const hasModMatch = rule.app_config?.mods?.some(mod => matches(mod.name, search)) ?? false;
-      if (!hasSvMatch && !hasAcMatch && !hasIncMatch && !hasModMatch) continue;
+  function renderPkgxChildren(pc: PkgxConfig, pcId: string, parentPattern?: string) {
+    if (pc.use) {
+      for (const inc of pc.use) {
+        if (!visibleTypes.initxInclude) continue;
+        if (lowerSearch && !matches(inc.name, lowerSearch) && !matches(pc.name, lowerSearch) &&
+            !(parentPattern && matches(parentPattern, lowerSearch))) continue;
+        const incId = `inc-${inc.name}`;
+        addNode(incId, 'initxInclude', { ...inc });
+        addEdge(pcId, incId, 'pkgx-inc');
+      }
     }
 
-    const hrId = `hr-${i}`;
-    addNode(hrId, 'initxHostRule', { ...rule });
+    if (pc.mods) {
+      for (const mod of pc.mods) {
+        if (!visibleTypes.initxMod) continue;
+        if (lowerSearch && !matches(mod.name, lowerSearch) && !matches(pc.name, lowerSearch) &&
+            !(parentPattern && matches(parentPattern, lowerSearch))) continue;
+        const modId = `mod-${mod.name}`;
+        addNode(modId, 'initxMod', { ...mod });
+        addEdge(pcId, modId, 'pkgx-mod');
+      }
+    }
+  }
 
-    // Supervisors
+  // --- Initx rules ---
+  for (let i = 0; i < topology.initx_rules.length; i++) {
+    const rule = topology.initx_rules[i];
+    if (!visibleTypes.initxRule) continue;
+
+    if (lowerSearch && !matches(rule.pattern, lowerSearch)) {
+      const hasSvMatch = rule.supervisor?.some(sv => matches(sv.name, lowerSearch)) ?? false;
+      const hasPkgxMatch = rule.pkgx_config ? matches(rule.pkgx_config.name, lowerSearch) : false;
+      const hasIncMatch = rule.pkgx_config?.use?.some(inc => matches(inc.name, lowerSearch)) ?? false;
+      const hasModMatch = rule.pkgx_config?.mods?.some(mod => matches(mod.name, lowerSearch)) ?? false;
+      if (!hasSvMatch && !hasPkgxMatch && !hasIncMatch && !hasModMatch) continue;
+    }
+
+    const hrId = `ir-${i}`;
+    addNode(hrId, 'initxRule', { ...rule });
+
     if (rule.supervisor) {
       for (const sv of rule.supervisor) {
         if (!visibleTypes.initxSupervisor) continue;
-        if (search && !matches(sv.name, search) && !matches(rule.pattern, search)) continue;
-
+        if (lowerSearch && !matches(sv.name, lowerSearch) && !matches(rule.pattern, lowerSearch)) continue;
         const svId = `sv-${rule.pattern}-${sv.name}`;
         addNode(svId, 'initxSupervisor', { ...sv, hostPattern: rule.pattern });
-        addEdge(hrId, svId, 'hr-sv');
+        addEdge(hrId, svId, 'ir-sv');
       }
     }
 
-    // AppConfig
-    if (rule.app_config && visibleTypes.initxAppConfig) {
-      const ac = rule.app_config;
-      if (!search || matches(ac.name, search) || matches(rule.pattern, search) ||
-          ac.use?.some(inc => matches(inc.name, search)) ||
-          ac.mods?.some(mod => matches(mod.name, search))) {
-
-        const acId = `ac-${ac.name}`;
-        addNode(acId, 'initxAppConfig', { ...ac });
-        addEdge(hrId, acId, 'hr-ac');
-
-        // Includes
-        if (ac.use) {
-          for (const inc of ac.use) {
-            if (!visibleTypes.initxInclude) continue;
-            if (search && !matches(inc.name, search) && !matches(ac.name, search) && !matches(rule.pattern, search)) continue;
-
-            const incId = `inc-${inc.name}`;
-            addNode(incId, 'initxInclude', { ...inc });
-            addEdge(acId, incId, 'ac-inc');
-          }
-        }
-
-        // Mods
-        if (ac.mods) {
-          for (const mod of ac.mods) {
-            if (!visibleTypes.initxMod) continue;
-            if (search && !matches(mod.name, search) && !matches(ac.name, search) && !matches(rule.pattern, search)) continue;
-
-            const modId = `mod-${mod.name}`;
-            addNode(modId, 'initxMod', { ...mod });
-            addEdge(acId, modId, 'ac-mod');
-          }
-        }
+    if (rule.pkgx_config && visibleTypes.pkgxConfig) {
+      const pc = rule.pkgx_config;
+      if (!lowerSearch || matches(pc.name, lowerSearch) || matches(rule.pattern, lowerSearch) ||
+          pc.use?.some(inc => matches(inc.name, lowerSearch)) ||
+          pc.mods?.some(mod => matches(mod.name, lowerSearch))) {
+        const pcId = `pkgx-${pc.name}`;
+        addNode(pcId, 'pkgxConfig', { ...pc });
+        addEdge(hrId, pcId, 'ir-pkgx');
+        renderPkgxChildren(pc, pcId, rule.pattern);
       }
+    }
+  }
+
+  // --- Standalone pkgx configs (not linked via initx rules) ---
+  if (visibleTypes.pkgxConfig && topology.pkgx_configs) {
+    for (const pc of topology.pkgx_configs) {
+      if (lowerSearch && !matches(pc.name, lowerSearch) &&
+          !pc.use?.some(inc => matches(inc.name, lowerSearch)) &&
+          !pc.mods?.some(mod => matches(mod.name, lowerSearch))) continue;
+
+      const pcId = `pkgx-${pc.name}`;
+      addNode(pcId, 'pkgxConfig', { ...pc });
+      renderPkgxChildren(pc, pcId);
     }
   }
 
   // Run dagre layout
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
-  g.setGraph({
-    rankdir: 'LR',
-    nodesep: 50,
-    ranksep: 180,
-  });
+  g.setGraph({ rankdir: 'LR', nodesep: 50, ranksep: 180 });
 
   for (const node of nodes) {
     const dims = INITX_NODE_DIMENSIONS[node.type as keyof typeof INITX_NODE_DIMENSIONS];

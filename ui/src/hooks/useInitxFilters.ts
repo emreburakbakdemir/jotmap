@@ -1,9 +1,9 @@
 import { useState } from 'react';
 
 export interface InitxVisibleTypes {
-  initxHostRule: boolean;
+  initxRule: boolean;
   initxSupervisor: boolean;
-  initxAppConfig: boolean;
+  pkgxConfig: boolean;
   initxInclude: boolean;
   initxMod: boolean;
 }
@@ -11,9 +11,9 @@ export interface InitxVisibleTypes {
 export function useInitxFilters() {
   const [search, setSearch] = useState('');
   const [visibleTypes, setVisibleTypes] = useState<InitxVisibleTypes>({
-    initxHostRule: true,
+    initxRule: true,
     initxSupervisor: true,
-    initxAppConfig: true,
+    pkgxConfig: true,
     initxInclude: true,
     initxMod: true,
   });
@@ -21,7 +21,7 @@ export function useInitxFilters() {
   function resetFilters() {
     setSearch('');
     setVisibleTypes({
-      initxHostRule: true, initxSupervisor: true, initxAppConfig: true,
+      initxRule: true, initxSupervisor: true, pkgxConfig: true,
       initxInclude: true, initxMod: true,
     });
   }

@@ -1,17 +1,17 @@
 export interface InitxTopology {
   source: string;
-  host_rules: HostRule[];
-  app_configs: AppConfig[];
-  includes: AppConfig[];
+  initx_rules: InitxRule[];
+  pkgx_configs: PkgxConfig[];
+  includes: PkgxConfig[];
 }
 
-export interface HostRule {
+export interface InitxRule {
   pattern: string;
   continue: boolean;
   run: string[] | null;
   registry?: string;
   supervisor?: Supervisor[];
-  app_config?: AppConfig;
+  pkgx_config?: PkgxConfig;
 }
 
 export interface Supervisor {
@@ -19,10 +19,10 @@ export interface Supervisor {
   remove: boolean;
 }
 
-export interface AppConfig {
+export interface PkgxConfig {
   name: string;
-  source?: string;
-  use?: AppConfig[];
+  source?: string;  // git:// URI for includes
+  use?: PkgxConfig[];
   apt?: AptConfig;
   paths?: PathConfig[];
   users?: UserConfig[];

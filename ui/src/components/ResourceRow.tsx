@@ -37,9 +37,9 @@ const TYPE_ICONS: Record<ResourceType, string> = {
   instanceGroup:   '▣',
   instance:        '●',
   healthCheck:     '♥',
-  initxHostRule:   '◈',
+  initxRule:       '◈',
   initxSupervisor: '▸',
-  initxAppConfig:  '◇',
+  pkgxConfig:      '◇',
   initxInclude:    '↗',
   initxMod:        '⬡',
 };
