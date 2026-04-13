@@ -80,13 +80,19 @@ function getFields(type: ResourceType, data: ResourceData): Field[] {
         { label: 'Size',      value: (d.size ?? d.target_size) as number },
         { label: 'Instances', value: (d.instances as unknown[])?.length },
       ];
-    case 'instance':
-      return [
+    case 'instance': {
+      const fields: Field[] = [
         { label: 'ID',           value: d.id as number },
         { label: 'Zone',         value: d.zone as string },
         { label: 'Machine Type', value: d.machine_type as string },
         { label: 'Status',       value: d.status as string },
       ];
+      const initx = d.initx as { registry?: string } | undefined;
+      if (initx?.registry) {
+        fields.push({ label: 'Registry', value: initx.registry });
+      }
+      return fields;
+    }
     case 'healthCheck':
       return [
         { label: 'ID',                  value: d.id as number },
@@ -180,6 +186,19 @@ function getListSections(type: ResourceType, data: ResourceData): ListSection[] 
       const apt = d.apt as { install?: string[]; purge?: string[] } | undefined;
       if (apt?.install?.length) sections.push({ label: 'Apt Install', items: apt.install });
       if (apt?.purge?.length) sections.push({ label: 'Apt Purge', items: apt.purge });
+      break;
+    }
+    case 'instance': {
+      const initx = d.initx as { run?: string[]; supervisor?: { name: string; remove: boolean }[] } | undefined;
+      if (initx?.supervisor?.length) {
+        sections.push({
+          label: 'Supervisor',
+          items: initx.supervisor.map(s => s.remove ? `rm:${s.name}` : s.name),
+        });
+      }
+      if (initx?.run?.length) {
+        sections.push({ label: 'Run Scripts', items: initx.run });
+      }
       break;
     }
     default:

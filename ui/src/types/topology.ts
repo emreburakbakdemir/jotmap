@@ -47,6 +47,18 @@ export interface Instance {
   zone: string;
   machine_type: string | null;
   status: string;            // "RUNNING" | "TERMINATED" | "STOPPED"
+  initx?: InitxMatch;
+}
+
+export interface InitxMatch {
+  run?: string[];
+  registry?: string;
+  supervisor?: Supervisor[];
+}
+
+export interface Supervisor {
+  name: string;
+  remove: boolean;
 }
 
 export interface HealthCheck {

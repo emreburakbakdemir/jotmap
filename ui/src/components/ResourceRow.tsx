@@ -11,8 +11,12 @@ function getSummaryChips(type: ResourceType, data: unknown): string[] {
       return [d.protocol as string, d.type as string, d.region as string].filter(Boolean);
     case 'instanceGroup':
       return [d.zone as string, d.type as string, `size: ${d.size ?? d.target_size ?? '?'}`].filter(Boolean);
-    case 'instance':
-      return [d.zone as string, d.machine_type as string].filter(Boolean);
+    case 'instance': {
+      const chips = [d.zone as string, d.machine_type as string].filter(Boolean);
+      const initx = d.initx as { registry?: string } | undefined;
+      if (initx?.registry) chips.push(initx.registry);
+      return chips;
+    }
     case 'healthCheck':
       return [
         d.protocol ? `${d.protocol}:${d.port}` : null,

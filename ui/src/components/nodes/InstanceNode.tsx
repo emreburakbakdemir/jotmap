@@ -28,6 +28,18 @@ export function InstanceNode({ data }: NodeProps) {
         {'\u25CF'} {data.name as string}
       </div>
       <div style={{ color: statusColor, fontWeight: 600 }}>{status}</div>
+      {(data.initx as { registry?: string } | undefined)?.registry && (
+        <div style={{
+          fontSize: 9,
+          marginTop: 3,
+          color: isDark ? '#94a3b8' : '#64748b',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}>
+          {(data.initx as { registry: string }).registry}
+        </div>
+      )}
     </div>
   );
 }
