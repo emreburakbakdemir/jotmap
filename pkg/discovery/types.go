@@ -67,11 +67,23 @@ type InstanceGroup struct {
 }
 
 type Instance struct {
-	Name        string  `json:"name"`
-	ID          uint64  `json:"id,string"`
-	Zone        string  `json:"zone"`
-	MachineType *string `json:"machine_type"`
-	Status      string  `json:"status"`
+	Name        string      `json:"name"`
+	ID          uint64      `json:"id,string"`
+	Zone        string      `json:"zone"`
+	MachineType *string     `json:"machine_type"`
+	Status      string      `json:"status"`
+	Initx       *InitxMatch `json:"initx,omitempty"`
+}
+
+type InitxMatch struct {
+	Run        []string     `json:"run,omitempty"`
+	Registry   string       `json:"registry,omitempty"`
+	Supervisor []Supervisor `json:"supervisor,omitempty"`
+}
+
+type Supervisor struct {
+	Name   string `json:"name"`
+	Remove bool   `json:"remove"`
 }
 
 type HealthCheck struct {

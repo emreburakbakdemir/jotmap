@@ -9,15 +9,18 @@ import (
 	"time"
 
 	"jotmap/pkg/auth"
+	"jotmap/pkg/correlate"
 	"jotmap/pkg/discovery"
+	"jotmap/pkg/initx"
 
 	"github.com/spf13/cobra"
 )
 
 var (
-	projectID string
-	watch     bool
-	interval  time.Duration
+	projectID     string
+	watch         bool
+	interval      time.Duration
+	correlatePath string
 )
 
 func runDiscovery(projectID string) error {
@@ -25,6 +28,15 @@ func runDiscovery(projectID string) error {
 	topology, err := d.DiscoverAll()
 	if err != nil {
 		return err
+	}
+
+	if correlatePath != "" {
+		rules, err := initx.ParseRules(correlatePath)
+		if err != nil {
+			return fmt.Errorf("failed to parse initx rules: %w", err)
+		}
+		correlate.Correlate(topology, rules)
+		fmt.Printf("\nCorrelated %d instances with %d initx rules\n", len(topology.Instances), len(rules))
 	}
 
 	outputFile := fmt.Sprintf("topology_%s.json", projectID)
@@ -109,4 +121,5 @@ func init() {
 	discoverCmd.MarkFlagRequired("project")
 	discoverCmd.Flags().BoolVar(&watch, "watch", false, "Run discovery periodically")
 	discoverCmd.Flags().DurationVar(&interval, "interval", 10*time.Minute, "Interval between discovery runs (requires --watch)")
+	discoverCmd.Flags().StringVar(&correlatePath, "correlate", "", "Path to initx.yml for hostname correlation")
 }

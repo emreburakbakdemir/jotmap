@@ -8,6 +8,27 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// ParseRules reads a host config YAML and returns exported InitxRule values.
+// No pkgx/include resolution — just pattern, continue, run, registry, supervisor.
+func ParseRules(path string) ([]InitxRule, error) {
+	raw, err := ParseHostConfig(path)
+	if err != nil {
+		return nil, err
+	}
+
+	rules := make([]InitxRule, 0, len(raw))
+	for _, r := range raw {
+		rules = append(rules, InitxRule{
+			Pattern:    r.Hostname,
+			Continue:   r.Continue,
+			Run:        r.Run,
+			Registry:   r.Registry,
+			Supervisor: supervisorFromRaw(r.Supervisor),
+		})
+	}
+	return rules, nil
+}
+
 // reads and unmarshals a host config yaml file
 func ParseHostConfig(path string) ([]rawInitxRule, error) {
 	data, err := os.ReadFile(path)
