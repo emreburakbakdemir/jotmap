@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -59,4 +60,48 @@ func Setup() bool {
 	}
 	fmt.Println("\nAuthentication successful!")
 	return true
+}
+
+// GcloudAvailable reports whether the gcloud CLI is on PATH.
+func GcloudAvailable() bool {
+	_, err := exec.LookPath("gcloud")
+	return err == nil
+}
+
+// ActiveAccount returns the email of the active gcloud account, or empty
+// string if gcloud is unavailable or no account is configured.
+func ActiveAccount() string {
+	if !GcloudAvailable() {
+		return ""
+	}
+	out, err := exec.Command("gcloud", "config", "get-value", "account").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// LoginStream runs `gcloud auth application-default login` and writes its
+// combined stdout/stderr to w. Returns nil on success.
+func LoginStream(w io.Writer) error {
+	if !GcloudAvailable() {
+		return fmt.Errorf("gcloud CLI not found — install the Google Cloud SDK or set GOOGLE_APPLICATION_CREDENTIALS manually")
+	}
+	cmd := exec.Command("gcloud", "auth", "application-default", "login")
+	cmd.Stdout = w
+	cmd.Stderr = w
+	return cmd.Run()
+}
+
+// Revoke removes Application Default Credentials by revoking the token and
+// deleting the credentials file. Returns nil on success.
+func Revoke() error {
+	if !GcloudAvailable() {
+		return fmt.Errorf("gcloud CLI not found")
+	}
+	out, err := exec.Command("gcloud", "auth", "application-default", "revoke", "--quiet").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("revoke failed: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
