@@ -54,7 +54,7 @@ function InitxViewInner({ topology, search, visibleTypes, selected, onSelect }: 
     )?.id ?? null;
   }, [selected, rawNodes]);
 
-  const nodes = useMemo(
+  const { nodes, edges: dimmedEdges } = useMemo(
     () => applyDimming(rawNodes, edges, selectedNodeId),
     [rawNodes, edges, selectedNodeId],
   );
@@ -70,7 +70,7 @@ function InitxViewInner({ topology, search, visibleTypes, selected, onSelect }: 
     <div style={{ width: '100%', height: '100%', background: t.bg }}>
       <ReactFlow
         nodes={nodes}
-        edges={edges}
+        edges={dimmedEdges}
         nodeTypes={nodeTypes}
         fitView
         fitViewOptions={{ padding: 0.15 }}
