@@ -1,42 +1,38 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type { Topology } from '../types/topology';
 
 interface UseTopologyResult {
     topology: Topology | null;
     loading: boolean;
     error: string | null;
+    refresh: () => void;
 }
 
-export function useTopology(project: string): UseTopologyResult {
+export function useTopology(_project: string): UseTopologyResult {
     const [topology, setTopology] = useState<Topology | null>(null);
     const [loading, setLoading]   = useState(true);
     const [error, setError]       = useState<string | null>(null);
+    const [tick, setTick]         = useState(0);
+
+    const refresh = useCallback(() => setTick(t => t + 1), []);
 
     useEffect(() => {
         setLoading(true);
         setError(null);
 
-        const url = `/data/topology_${project}.json`;
-
-        async function load(initial = false) {
-            try {
-                const res = await fetch(url, { cache: 'no-store' });
+        fetch('/api/topology', { cache: 'no-store' })
+            .then(res => {
+                if (res.status === 404) return null; // no topology yet
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const data: Topology = await res.json();
+                return res.json() as Promise<Topology>;
+            })
+            .then(data => {
                 setTopology(data);
                 setError(null);
-            } catch (err) {
-                setError((err as Error).message);
-            } finally {
-                if (initial) setLoading(false);
-            }
-        }
+            })
+            .catch(err => setError((err as Error).message))
+            .finally(() => setLoading(false));
+    }, [tick]);
 
-        load(true);
-
-        const interval = setInterval(() => load(false), 5000);
-        return () => clearInterval(interval);
-    }, [project]);
-
-    return { topology, loading, error };
+    return { topology, loading, error, refresh };
 }

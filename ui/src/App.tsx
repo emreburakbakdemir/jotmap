@@ -10,17 +10,24 @@ import { InitxView } from './components/InitxView';
 import { InitxResourceBrowser } from './components/InitxResourceBrowser';
 import { ViewTabBar, type ViewMode } from './components/ViewTabBar';
 import { DetailPanel, type SelectedResource } from './components/DetailPanel';
-import { LoadingSpinner, ErrorCard, EmptyState } from './components/StatusScreens';
+import { DiscoverPanel } from './components/DiscoverPanel';
+import { LoadingSpinner, ErrorCard } from './components/StatusScreens';
+import { THEME } from './utils/constants';
+import { useTheme } from './utils/theme';
 
 export type DataSource = 'gcp' | 'initx';
 
 export default function App() {
+  const { isDark } = useTheme();
+  const t = isDark ? THEME.dark : THEME.light;
+
   const [dataSource, setDataSource] = useState<DataSource>('gcp');
   const [selectedProject, setSelectedProject] = useState('jotform-rds');
   const [selected, setSelected] = useState<SelectedResource | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [showDiscoverPanel, setShowDiscoverPanel] = useState(false);
 
-  const { topology: gcpTopology, loading: gcpLoading, error: gcpError } = useTopology(selectedProject);
+  const { topology: gcpTopology, loading: gcpLoading, error: gcpError, refresh: refreshTopology } = useTopology(selectedProject);
   const { topology: initxTopology, loading: initxLoading, error: initxError } = useInitxTopology();
   const gcpFilters = useFilters();
   const initxFilters = useInitxFilters();
@@ -38,15 +45,19 @@ export default function App() {
     initxFilters.resetFilters();
   }
 
-  // Loading / error states based on active data source
+  function handleDiscovered() {
+    setShowDiscoverPanel(false);
+    refreshTopology();
+  }
+
   const loading = dataSource === 'gcp' ? gcpLoading : initxLoading;
   const error = dataSource === 'gcp' ? gcpError : initxError;
 
   if (loading) return <LoadingSpinner />;
-  if (error)   return <ErrorCard message={error} onRetry={() => dataSource === 'gcp' ? setSelectedProject(selectedProject) : setDataSource('initx')} />;
+  if (error)   return <ErrorCard message={error} onRetry={refreshTopology} />;
 
-  if (dataSource === 'gcp' && !gcpTopology?.load_balancers.length) return <EmptyState />;
-  if (dataSource === 'initx' && !initxTopology?.initx_rules.length) return <EmptyState />;
+  const noGcpData = dataSource === 'gcp' && !gcpTopology?.load_balancers.length;
+  const noInitxData = dataSource === 'initx' && !initxTopology?.initx_rules.length;
 
   return (
     <div style={{ display: 'flex', width: '100vw', height: '100vh' }}>
@@ -66,10 +77,54 @@ export default function App() {
         initxVisibleTypes={initxFilters.visibleTypes}
         onInitxVisibleTypesChange={initxFilters.setVisibleTypes}
       />
+
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
-        <ViewTabBar activeTab={viewMode} onTabChange={setViewMode} />
+        <ViewTabBar
+          activeTab={viewMode}
+          onTabChange={setViewMode}
+          onDiscover={() => setShowDiscoverPanel(true)}
+        />
+
         <div style={{ flex: 1, overflow: 'hidden' }}>
-          {dataSource === 'gcp' ? (
+          {(noGcpData || noInitxData) ? (
+            <div style={{
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 16,
+              fontFamily: 'monospace',
+              color: t.textMuted,
+            }}>
+              <div style={{ fontSize: 32, opacity: 0.3 }}>⬡</div>
+              <div style={{ fontSize: 13, color: t.textSecond }}>No topology data available</div>
+              <div style={{ fontSize: 11 }}>
+                {dataSource === 'gcp'
+                  ? 'Run discovery to fetch your GCP infrastructure'
+                  : 'No initx topology found'}
+              </div>
+              {dataSource === 'gcp' && (
+                <button
+                  onClick={() => setShowDiscoverPanel(true)}
+                  style={{
+                    marginTop: 8,
+                    padding: '8px 20px',
+                    background: '#3b82f6',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: 4,
+                    cursor: 'pointer',
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    fontWeight: 700,
+                  }}
+                >
+                  ⬡ Run Discovery
+                </button>
+              )}
+            </div>
+          ) : dataSource === 'gcp' ? (
             viewMode === 'list' ? (
               <ResourceBrowser
                 topology={gcpTopology!}
@@ -110,10 +165,18 @@ export default function App() {
           )}
         </div>
       </div>
+
       {selected && (
         <DetailPanel
           selected={selected}
           onClose={() => setSelected(null)}
+        />
+      )}
+
+      {showDiscoverPanel && (
+        <DiscoverPanel
+          onDiscovered={handleDiscovered}
+          onClose={() => setShowDiscoverPanel(false)}
         />
       )}
     </div>
