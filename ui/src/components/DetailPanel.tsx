@@ -32,6 +32,7 @@ export type ResourceData =
 export interface SelectedResource {
   type: ResourceType;
   data: ResourceData;
+  breadcrumb?: string[];
 }
 
 interface Field {
@@ -215,7 +216,7 @@ interface Props {
 export function DetailPanel({ selected, onClose }: Props) {
   const { isDark }  = useTheme();
   const t           = isDark ? THEME.dark : THEME.light;
-  const { type, data } = selected;
+  const { type, data, breadcrumb } = selected;
   const meta        = TYPE_META[type];
   const fields      = getFields(type, data);
   const headerColor = getHeaderColor(type, data);
@@ -259,6 +260,25 @@ export function DetailPanel({ selected, onClose }: Props) {
         >
           ×
         </button>
+        {breadcrumb && breadcrumb.length > 0 && (
+          <div style={{
+            fontSize: 10,
+            color: t.textMuted,
+            fontFamily: 'monospace',
+            marginBottom: 6,
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 2,
+            alignItems: 'center',
+          }}>
+            {breadcrumb.map((crumb, i) => (
+              <span key={i}>
+                {i > 0 && <span style={{ margin: '0 3px', opacity: 0.5 }}>›</span>}
+                <span>{crumb}</span>
+              </span>
+            ))}
+          </div>
+        )}
         <div style={{ fontSize: 15, fontWeight: 700, color: t.textPrimary, marginBottom: 4, paddingRight: 24 }}>
           {meta.icon} {name}
         </div>

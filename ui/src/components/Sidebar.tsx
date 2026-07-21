@@ -203,6 +203,14 @@ export function Sidebar({
         <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
           {isGcp ? 'Project Inventory' : 'initx Inventory'}
         </div>
+        {isGcp && topology?.discovered_at && new Date(topology.discovered_at).getFullYear() > 1970 && (
+          <div style={{ color: t.textMuted, fontSize: 11, marginBottom: 8 }}>
+            Discovered {new Date(topology.discovered_at).toLocaleString(undefined, {
+              year: 'numeric', month: 'short', day: 'numeric',
+              hour: '2-digit', minute: '2-digit',
+            })}
+          </div>
+        )}
         {isGcp && topology ? (
           <>
             {[

@@ -1,5 +1,6 @@
 export interface Topology {
   project_id: string;
+  discovered_at: string;
   load_balancers: EmbeddedLoadBalancer[];
   backend_services: EmbeddedBackendService[];
   instance_groups: EmbeddedInstanceGroup[];
@@ -47,6 +48,7 @@ export interface Instance {
   zone: string;
   machine_type: string | null;
   status: string;            // "RUNNING" | "TERMINATED" | "STOPPED"
+  tags?: string[];
   initx?: InitxMatch;
 }
 
