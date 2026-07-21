@@ -61,6 +61,7 @@ func runDiscovery(projectID string) error {
 	fmt.Printf("  Instance Groups:  %d\n", len(topology.InstanceGroups))
 	fmt.Printf("  VM Instances:     %d\n", len(topology.Instances))
 	fmt.Printf("  Health Checks:    %d\n", len(topology.HealthChecks))
+	fmt.Printf("  Firewalls:	    %d\n", len(topology.Firewalls))
 
 	return nil
 }

@@ -55,6 +55,14 @@ func (d *GCPDiscovery) DiscoverAll() (*Topology, error) {
 			d.raw.LoadBalancers = results
 			return nil
 		}},
+		{"firewalls", func(ctx context.Context) error {
+			results, err := d.DiscoverFirewalls(ctx)
+			if err != nil {
+				return err
+			}
+			d.raw.Firewalls = results
+			return nil
+		}},
 	}
 
 	for _, step := range steps {
@@ -64,9 +72,11 @@ func (d *GCPDiscovery) DiscoverAll() (*Topology, error) {
 		}
 	}
 
+	instances := correlateFirewalls(d.raw.Instances, d.raw.Firewalls)
+
 	fmt.Fprintf(d.Progress, "\nEmbedding inline resources...\n")
 	embeddedBS, embeddedLBs, embeddedGroups := embedResources(
-		d.raw.Instances,
+		instances,
 		d.raw.InstanceGroups,
 		d.raw.BackendServices,
 		d.raw.HealthChecks,
@@ -82,7 +92,8 @@ func (d *GCPDiscovery) DiscoverAll() (*Topology, error) {
 		LoadBalancers:   embeddedLBs,
 		BackendServices: embeddedBS,
 		InstanceGroups:  embeddedGroups,
-		Instances:       d.raw.Instances,
+		Instances:       instances,
 		HealthChecks:    d.raw.HealthChecks,
+		Firewalls:       d.raw.Firewalls,
 	}, nil
 }
