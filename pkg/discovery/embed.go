@@ -116,6 +116,7 @@ func embedResources(
 			Type:            lb.Type,
 			Region:          lb.Region,
 			BackendServices: make([]EmbeddedBackendService, 0, len(lb.BackendServiceNames)),
+			URLMap:          lb.URLMap,
 		}
 		for _, bsName := range lb.BackendServiceNames {
 			if ebs, ok := bsByName[bsName]; ok {

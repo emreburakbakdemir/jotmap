@@ -65,6 +65,7 @@ func (d *GCPDiscovery) DiscoverLoadBalancers(ctx context.Context) ([]LoadBalance
 				Type:                lbType,
 				Region:              region,
 				BackendServiceNames: details.BackendServices,
+				URLMap:              details.URLMap,
 			}
 			results = append(results, lb)
 			if lbType == "global" {

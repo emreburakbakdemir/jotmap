@@ -66,7 +66,8 @@ func (d *GCPDiscovery) resolveTargetToDetails(ctx context.Context,
 	}
 
 	if urlMapURL != "" {
-		d.resolveURLMap(ctx, urlMapURL, region, &result)
+		urlMap := d.resolveURLMap(ctx, urlMapURL, region, &result)
+		result.URLMap = urlMap
 	}
 
 	result.BackendServices = uniqueStrings(result.BackendServices)
@@ -146,9 +147,9 @@ func (d *GCPDiscovery) resolveHTTPProxy(ctx context.Context,
 	return proxy.GetUrlMap()
 }
 
-// resolveURLMap fetches a URL map and accumulates backend service names from its default service and all path matchers.
+// resolveURLMap fetches a URL map, accumulates backend service names, and returns the structured URLMap.
 func (d *GCPDiscovery) resolveURLMap(ctx context.Context,
-	urlMapURL, region string, result *BackendServiceDetails) {
+	urlMapURL, region string, result *BackendServiceDetails) *URLMap {
 
 	urlMapName := lastSegment(urlMapURL)
 	isGlobal := strings.Contains(urlMapURL, "global")
@@ -159,7 +160,7 @@ func (d *GCPDiscovery) resolveURLMap(ctx context.Context,
 	if isGlobal {
 		client, cerr := compute.NewUrlMapsRESTClient(ctx)
 		if cerr != nil {
-			return
+			return nil
 		}
 		defer client.Close()
 		urlMap, err = client.Get(ctx, &computepb.GetUrlMapRequest{
@@ -169,7 +170,7 @@ func (d *GCPDiscovery) resolveURLMap(ctx context.Context,
 	} else {
 		client, cerr := compute.NewRegionUrlMapsRESTClient(ctx)
 		if cerr != nil {
-			return
+			return nil
 		}
 		defer client.Close()
 		urlMap, err = client.Get(ctx, &computepb.GetRegionUrlMapRequest{
@@ -180,20 +181,38 @@ func (d *GCPDiscovery) resolveURLMap(ctx context.Context,
 	}
 
 	if err != nil {
-		return
+		return nil
+	}
+
+	out := &URLMap{
+		Name: urlMapName,
 	}
 
 	if ds := urlMap.GetDefaultService(); ds != "" {
-		details := d.getBackendServiceDetails(lastSegment(ds))
-		result.BackendServices = append(result.BackendServices, details.BackendServices...)
+		out.DefaultService = lastSegment(ds)
+		result.BackendServices = append(result.BackendServices, out.DefaultService)
 	}
 
 	for _, pm := range urlMap.GetPathMatchers() {
-		if ds := pm.GetDefaultService(); ds != "" {
-			details := d.getBackendServiceDetails(lastSegment(ds))
-			result.BackendServices = append(result.BackendServices, details.BackendServices...)
+		matcher := URLMapPathMatcher{
+			Name: pm.GetName(),
 		}
+		if ds := pm.GetDefaultService(); ds != "" {
+			matcher.DefaultService = lastSegment(ds)
+			result.BackendServices = append(result.BackendServices, matcher.DefaultService)
+		}
+		for _, pr := range pm.GetPathRules() {
+			bsName := lastSegment(pr.GetService())
+			result.BackendServices = append(result.BackendServices, bsName)
+			matcher.PathRules = append(matcher.PathRules, URLMapPathRule{
+				Paths:          pr.GetPaths(),
+				BackendService: bsName,
+			})
+		}
+		out.PathMatchers = append(out.PathMatchers, matcher)
 	}
+
+	return out
 }
 
 // lastSegment splits a URL by "/" and returns the last part (e.g. ".../instanceGroups/my-group" → "my-group").

@@ -3,26 +3,13 @@ package discovery
 import (
 	"context"
 	"fmt"
+	"time"
 )
-
-func New(projectID string) *GCPDiscovery { // Constructor
-	return &GCPDiscovery{
-		ProjectID: projectID,
-		raw: rawTopology{
-			ProjectID:       projectID,
-			LoadBalancers:   []LoadBalancer{},
-			BackendServices: []BackendService{},
-			InstanceGroups:  []InstanceGroup{},
-			Instances:       []Instance{},
-			HealthChecks:    []HealthCheck{},
-		},
-	}
-}
 
 // DiscoverAll runs all discovery methods sequentially, embeds resources and returns the complete topology.
 func (d *GCPDiscovery) DiscoverAll() (*Topology, error) {
 	ctx := context.Background()
-	fmt.Printf("Discovering infrastructure in project: %s\n", d.ProjectID)
+	fmt.Fprintf(d.Progress, "Discovering infrastructure in project: %s\n", d.ProjectID)
 
 	steps := []struct {
 		name string
@@ -71,13 +58,13 @@ func (d *GCPDiscovery) DiscoverAll() (*Topology, error) {
 	}
 
 	for _, step := range steps {
-		fmt.Printf("\nDiscovering %s...\n", step.name)
+		fmt.Fprintf(d.Progress, "\nDiscovering %s...\n", step.name)
 		if err := step.fn(ctx); err != nil {
-			fmt.Printf("Error discovering %s: %v\n", step.name, err)
+			fmt.Fprintf(d.Progress, "Error discovering %s: %v\n", step.name, err)
 		}
 	}
 
-	fmt.Println("\nEmbedding inline resources...")
+	fmt.Fprintf(d.Progress, "\nEmbedding inline resources...\n")
 	embeddedBS, embeddedLBs, embeddedGroups := embedResources(
 		d.raw.Instances,
 		d.raw.InstanceGroups,
@@ -86,9 +73,12 @@ func (d *GCPDiscovery) DiscoverAll() (*Topology, error) {
 		d.raw.LoadBalancers,
 	)
 
-	fmt.Println("\nDiscovery complete!")
+	now := time.Now().UTC()
+	d.DiscoveredAt = now
+	fmt.Fprintf(d.Progress, "\nDiscovery complete!\n")
 	return &Topology{
 		ProjectID:       d.ProjectID,
+		DiscoveredAt:    now,
 		LoadBalancers:   embeddedLBs,
 		BackendServices: embeddedBS,
 		InstanceGroups:  embeddedGroups,

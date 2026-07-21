@@ -47,6 +47,7 @@ func (d *GCPDiscovery) DiscoverInstances(ctx context.Context) ([]Instance, error
 				Zone:        zone,
 				MachineType: machineType,
 				Status:      inst.GetStatus(),
+				Tags:        inst.GetTags().GetItems(),
 			})
 			fmt.Printf("  Found instance: %s (zone: %s, status: %s)\n",
 				inst.GetName(), zone, inst.GetStatus())

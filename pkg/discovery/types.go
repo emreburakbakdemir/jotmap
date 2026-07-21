@@ -1,9 +1,32 @@
 package discovery
 
+import (
+	"io"
+	"os"
+	"time"
+)
+
 // GCPDiscovery holds the project context and accumulates results.
 type GCPDiscovery struct {
-	ProjectID string
-	raw       rawTopology
+	ProjectID   string
+	Progress    io.Writer // receives step-level log lines; defaults to os.Stdout
+	raw         rawTopology
+	DiscoveredAt time.Time
+}
+
+func New(projectID string) *GCPDiscovery {
+	return &GCPDiscovery{
+		ProjectID: projectID,
+		Progress:  os.Stdout,
+		raw: rawTopology{
+			ProjectID:       projectID,
+			LoadBalancers:   []LoadBalancer{},
+			BackendServices: []BackendService{},
+			InstanceGroups:  []InstanceGroup{},
+			Instances:       []Instance{},
+			HealthChecks:    []HealthCheck{},
+		},
+	}
 }
 
 // rawTopology holds flat discovery results before embedding.
@@ -22,6 +45,7 @@ type rawTopology struct {
 // Top-level arrays provide a flat inventory of all discovered resources.
 type Topology struct {
 	ProjectID       string                   `json:"project_id"`
+	DiscoveredAt    time.Time                `json:"discovered_at"`
 	LoadBalancers   []EmbeddedLoadBalancer   `json:"load_balancers"`
 	BackendServices []EmbeddedBackendService `json:"backend_services"`
 	InstanceGroups  []EmbeddedInstanceGroup  `json:"instance_groups"`
@@ -40,14 +64,15 @@ type LoadBalancer struct {
 	Type                string   `json:"type"`
 	Region              string   `json:"region,omitempty"`
 	BackendServiceNames []string `json:"backend_service_names"`
+	URLMap              *URLMap  `json:"url_map,omitempty"`
 }
 
 type BackendService struct {
-	Name     string         `json:"name"`
-	ID       uint64         `json:"id,string"`
-	Protocol string         `json:"protocol"`
-	Type     string         `json:"type"`
-	Region   string         `json:"region,omitempty"`
+	Name         string         `json:"name"`
+	ID           uint64         `json:"id,string"`
+	Protocol     string         `json:"protocol"`
+	Type         string         `json:"type"`
+	Region       string         `json:"region,omitempty"`
 	Backends     []BackendEntry `json:"backends"`
 	HealthChecks []string       `json:"health_checks"`
 }
@@ -61,8 +86,8 @@ type InstanceGroup struct {
 	ID         uint64   `json:"id,string"`
 	Zone       string   `json:"zone"`
 	Type       string   `json:"type"`
-	TargetSize *int32   `json:"target_size,omitempty"` // Only for managed groups
-	Size       *int32   `json:"size,omitempty"`	// Only for unmanaged groups
+	TargetSize *int32   `json:"target_size,omitempty"`
+	Size       *int32   `json:"size,omitempty"`
 	Instances  []string `json:"instances"`
 }
 
@@ -72,6 +97,7 @@ type Instance struct {
 	Zone        string      `json:"zone"`
 	MachineType *string     `json:"machine_type"`
 	Status      string      `json:"status"`
+	Tags        []string    `json:"tags,omitempty"`
 	Initx       *InitxMatch `json:"initx,omitempty"`
 }
 
@@ -120,11 +146,11 @@ type EmbeddedBackendEntry struct {
 
 // EmbeddedBackendService lists its backend instance groups with full inline instances.
 type EmbeddedBackendService struct {
-	Name     string                 `json:"name"`
-	ID       uint64                 `json:"id,string"`
-	Protocol string                 `json:"protocol"`
-	Type     string                 `json:"type"`
-	Region   string                 `json:"region,omitempty"`
+	Name         string                 `json:"name"`
+	ID           uint64                 `json:"id,string"`
+	Protocol     string                 `json:"protocol"`
+	Type         string                 `json:"type"`
+	Region       string                 `json:"region,omitempty"`
 	Backends     []EmbeddedBackendEntry `json:"backends"`
 	HealthChecks []HealthCheck          `json:"health_checks"`
 }
@@ -139,9 +165,31 @@ type EmbeddedLoadBalancer struct {
 	Type            string                   `json:"type"`
 	Region          string                   `json:"region,omitempty"`
 	BackendServices []EmbeddedBackendService `json:"backend_services"`
+	URLMap          *URLMap                  `json:"url_map,omitempty"`
+}
+
+// URLMapPathRule holds a single path rule from a URL map path matcher.
+type URLMapPathRule struct {
+	Paths          []string `json:"paths"`
+	BackendService string   `json:"backend_service"`
+}
+
+// URLMapPathMatcher holds one path matcher from a URL map.
+type URLMapPathMatcher struct {
+	Name           string           `json:"name,omitempty"`
+	DefaultService string           `json:"default_service,omitempty"`
+	PathRules      []URLMapPathRule `json:"path_rules,omitempty"`
+}
+
+// URLMap holds the resolved URL map attached to a load balancer.
+type URLMap struct {
+	Name           string              `json:"name"`
+	DefaultService string              `json:"default_service,omitempty"`
+	PathMatchers   []URLMapPathMatcher `json:"path_matchers,omitempty"`
 }
 
 // BackendServiceDetails is used internally by the resolver.
 type BackendServiceDetails struct {
 	BackendServices []string
+	URLMap          *URLMap
 }
