@@ -17,7 +17,7 @@ export function PkgxConfigNode({ data }: NodeProps) {
   return (
     <div style={{
       background: isDark ? INITX_NODE_BG_DARK.pkgxConfig : INITX_NODE_BG.pkgxConfig,
-      borderLeft: `4px solid ${INITX_NODE_COLORS.pkgxConfig}`,
+      borderTop: `4px solid ${INITX_NODE_COLORS.pkgxConfig}`,
       borderRadius: 6,
       padding: '10px 14px',
       width: 200,
@@ -28,8 +28,8 @@ export function PkgxConfigNode({ data }: NodeProps) {
       transition: 'opacity 0.2s',
       color: isDark ? '#cbd5e1' : '#334155',
     }}>
-      <Handle type="target" position={Position.Left} />
-      <Handle type="source" position={Position.Right} />
+      <Handle type="target" position={Position.Top} />
+      <Handle type="source" position={Position.Bottom} />
       <div style={{ fontWeight: 700, marginBottom: 4, color: INITX_NODE_COLORS.pkgxConfig, fontSize: 12 }}>
         {'\u25C7'} {data.name as string}
       </div>

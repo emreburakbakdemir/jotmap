@@ -4,6 +4,7 @@ import type { VisibleTypes, VisibleStatuses } from '../components/Sidebar';
 export function useFilters() {
   const [search, setSearch] = useState('');
   const [visibleTypes, setVisibleTypes] = useState<VisibleTypes>({
+    firewall: true,
     lb: true,
     backendService: true,
     instanceGroup: true,
@@ -19,7 +20,7 @@ export function useFilters() {
   function resetFilters() {
     setSearch('');
     setVisibleTypes({
-      lb: true, backendService: true, instanceGroup: true,
+      firewall: true, lb: true, backendService: true, instanceGroup: true,
       instance: true, healthCheck: true,
     });
     setVisibleStatuses({ RUNNING: true, STOPPED: true, TERMINATED: true });

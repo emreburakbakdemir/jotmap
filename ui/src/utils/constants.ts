@@ -27,6 +27,7 @@ export const NODE_COLORS = {
   backendService: '#8b5cf6',   // violet-500
   instanceGroup:  '#f59e0b',   // amber-500
   healthCheck:    '#14b8a6',   // teal-500
+  firewall:       '#f43f5e',   // rose-500
 } as const;
 
 // VM status colors
@@ -56,18 +57,18 @@ export const NODE_BG_DARK = {
 
 // Node dimensions for dagre layout
 export const NODE_DIMENSIONS = {
-  lb:             { width: 220, height: 90 },
-  backendService: { width: 200, height: 80 },
-  instanceGroup:  { width: 190, height: 80 },
-  instance:       { width: 180, height: 70 },
-  healthCheck:    { width: 200, height: 90 },
+  lb:             { width: 240, height: 115 },
+  backendService: { width: 220, height: 125 },
+  instanceGroup:  { width: 210, height: 115 },
+  instance:       { width: 210, height: 120 },
+  healthCheck:    { width: 220, height: 130 },
 } as const;
 
 // Dagre layout config
 export const DAGRE_CONFIG = {
-  rankdir: 'LR',
+  rankdir: 'TB',
   nodesep: 50,
-  ranksep: 200,
+  ranksep: 120,
 } as const;
 
 // Edge styles by relationship type

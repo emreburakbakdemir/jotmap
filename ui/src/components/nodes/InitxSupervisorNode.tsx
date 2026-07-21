@@ -12,7 +12,7 @@ export function InitxSupervisorNode({ data }: NodeProps) {
   return (
     <div style={{
       background: isDark ? INITX_NODE_BG_DARK.initxSupervisor : INITX_NODE_BG.initxSupervisor,
-      borderLeft: `4px solid ${borderColor}`,
+      borderTop: `4px solid ${borderColor}`,
       borderRadius: 6,
       padding: '8px 12px',
       width: 170,
@@ -23,7 +23,7 @@ export function InitxSupervisorNode({ data }: NodeProps) {
       transition: 'opacity 0.2s',
       color: isDark ? '#cbd5e1' : '#334155',
     }}>
-      <Handle type="target" position={Position.Left} />
+      <Handle type="target" position={Position.Top} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <span style={{ fontWeight: 700, fontSize: 11, color: borderColor }}>
           {'\u25B8'} {data.name as string}

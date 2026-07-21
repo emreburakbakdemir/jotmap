@@ -3,6 +3,7 @@ import { useTheme } from '../utils/theme';
 import type { ResourceType, ResourceData } from './DetailPanel';
 
 const RESOURCE_TYPE_LABEL: Record<ResourceType, string> = {
+  firewall:        'firewall',
   lb:              'load-balancer',
   backendService:  'backend-service',
   instanceGroup:   'instance-group',
@@ -18,6 +19,13 @@ const RESOURCE_TYPE_LABEL: Record<ResourceType, string> = {
 function getSummaryChips(type: ResourceType, data: unknown): string[] {
   const d = data as Record<string, unknown>;
   switch (type) {
+    case 'firewall':
+      return [
+        d.direction as string,
+        `p:${d.priority}`,
+        (d.target_tags as string[] | undefined)?.join(',') || 'all',
+        RESOURCE_TYPE_LABEL.firewall,
+      ].filter(Boolean);
     case 'lb':
       return [d.ip_address as string, d.type as string, d.region as string, RESOURCE_TYPE_LABEL.lb].filter(Boolean);
     case 'backendService':
@@ -51,6 +59,7 @@ function getAccentColor(type: ResourceType, data: unknown): string {
 }
 
 const TYPE_ICONS: Record<ResourceType, string> = {
+  firewall:        '■',
   lb:              '⬡',
   backendService:  '◆',
   instanceGroup:   '▣',

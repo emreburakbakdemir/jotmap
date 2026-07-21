@@ -11,7 +11,7 @@ export function InitxRuleNode({ data }: NodeProps) {
   return (
     <div style={{
       background: isDark ? INITX_NODE_BG_DARK.initxRule : INITX_NODE_BG.initxRule,
-      borderLeft: `4px solid ${INITX_NODE_COLORS.initxRule}`,
+      borderTop: `4px solid ${INITX_NODE_COLORS.initxRule}`,
       borderRadius: 6,
       padding: '10px 14px',
       width: 220,
@@ -22,8 +22,8 @@ export function InitxRuleNode({ data }: NodeProps) {
       transition: 'opacity 0.2s',
       color: isDark ? '#cbd5e1' : '#334155',
     }}>
-      <Handle type="target" position={Position.Left} style={{ visibility: 'hidden' }} />
-      <Handle type="source" position={Position.Right} />
+      <Handle type="target" position={Position.Top} style={{ visibility: 'hidden' }} />
+      <Handle type="source" position={Position.Bottom} />
       <div style={{ fontWeight: 700, marginBottom: 4, color: INITX_NODE_COLORS.initxRule, fontSize: 12 }}>
         {'\u25C8'} {data.pattern as string}
       </div>

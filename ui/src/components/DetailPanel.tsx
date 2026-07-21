@@ -6,6 +6,7 @@ import type {
   EmbeddedInstanceGroup,
   Instance,
   HealthCheck,
+  Firewall,
 } from '../types/topology';
 import type {
   InitxRule,
@@ -15,10 +16,11 @@ import type {
 } from '../types/initx';
 
 export type ResourceType =
-  | 'lb' | 'backendService' | 'instanceGroup' | 'instance' | 'healthCheck'
+  | 'firewall' | 'lb' | 'backendService' | 'instanceGroup' | 'instance' | 'healthCheck'
   | 'initxRule' | 'initxSupervisor' | 'pkgxConfig' | 'initxInclude' | 'initxMod';
 
 export type ResourceData =
+  | Firewall
   | EmbeddedLoadBalancer
   | EmbeddedBackendService
   | EmbeddedInstanceGroup
@@ -41,6 +43,7 @@ interface Field {
 }
 
 const TYPE_META: Record<ResourceType, { label: string; icon: string }> = {
+  firewall:        { label: 'Firewall',        icon: '■' },
   lb:              { label: 'Load Balancer',   icon: '⬡' },
   backendService:  { label: 'Backend Service', icon: '◆' },
   instanceGroup:   { label: 'Instance Group',  icon: '▣' },
@@ -56,6 +59,19 @@ const TYPE_META: Record<ResourceType, { label: string; icon: string }> = {
 function getFields(type: ResourceType, data: ResourceData): Field[] {
   const d = data as unknown as Record<string, unknown>;
   switch (type) {
+    case 'firewall':
+      return [
+        { label: 'ID',        value: d.id as number },
+        { label: 'Network',   value: d.network as string },
+        { label: 'Direction', value: d.direction as string },
+        { label: 'Priority',  value: d.priority as number },
+        { label: 'Disabled',  value: d.disabled ? 'yes' : 'no' },
+        { label: 'Allowed',   value: (d.allowed as unknown[] | undefined)?.length ?? 0 },
+        { label: 'Denied',    value: (d.denied as unknown[] | undefined)?.length ?? 0 },
+        { label: 'Target Tags',   value: (d.target_tags as string[] | undefined)?.join(', ') || '(all instances)' },
+        { label: 'Source Ranges', value: (d.source_ranges as string[] | undefined)?.join(', ') || null },
+        { label: 'Source Tags',   value: (d.source_tags as string[] | undefined)?.join(', ') || null },
+      ];
     case 'lb':
       return [
         { label: 'ID',               value: d.id as number },
@@ -89,9 +105,11 @@ function getFields(type: ResourceType, data: ResourceData): Field[] {
         { label: 'Status',       value: d.status as string },
       ];
       const initx = d.initx as { registry?: string } | undefined;
-      if (initx?.registry) {
-        fields.push({ label: 'Registry', value: initx.registry });
-      }
+      if (initx?.registry) fields.push({ label: 'Registry', value: initx.registry });
+      const fws = d.firewalls as unknown[] | undefined;
+      if (fws?.length) fields.push({ label: 'Firewalls', value: fws.length });
+      const tags = d.tags as string[] | undefined;
+      if (tags?.length) fields.push({ label: 'Tags', value: tags.join(', ') });
       return fields;
     }
     case 'healthCheck':
@@ -141,6 +159,8 @@ function getFields(type: ResourceType, data: ResourceData): Field[] {
         { label: 'Name',    value: d.name as string },
         { label: 'Version', value: d.version as string },
       ];
+    default:
+      return [];
   }
 }
 
@@ -164,6 +184,13 @@ function getListSections(type: ResourceType, data: ResourceData): ListSection[] 
   const d = data as unknown as Record<string, unknown>;
   const sections: ListSection[] = [];
   switch (type) {
+    case 'firewall': {
+      const allowed = d.allowed as { protocol: string; ports?: string[] }[] | undefined;
+      const denied  = d.denied  as { protocol: string; ports?: string[] }[] | undefined;
+      if (allowed?.length) sections.push({ label: 'Allowed', items: allowed.map(a => a.ports?.length ? `${a.protocol}:${a.ports.join(',')}` : a.protocol) });
+      if (denied?.length)  sections.push({ label: 'Denied',  items: denied.map(a => a.ports?.length ? `${a.protocol}:${a.ports.join(',')}` : a.protocol) });
+      break;
+    }
     case 'initxRule': {
       const run = d.run as string[] | null;
       if (run?.length) sections.push({ label: 'Run Scripts', items: run });
@@ -199,6 +226,16 @@ function getListSections(type: ResourceType, data: ResourceData): ListSection[] 
       }
       if (initx?.run?.length) {
         sections.push({ label: 'Run Scripts', items: initx.run });
+      }
+      const fws = d.firewalls as { name: string; direction: string; priority: number; target_tags?: string[] }[] | undefined;
+      if (fws?.length) {
+        sections.push({
+          label: 'Firewall Rules',
+          items: fws.map(fw => {
+            const target = fw.target_tags?.length ? fw.target_tags.join(',') : 'all';
+            return `${fw.name} (${fw.direction}, p:${fw.priority}, ${target})`;
+          }),
+        });
       }
       break;
     }

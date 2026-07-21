@@ -11,7 +11,7 @@ export function InitxIncludeNode({ data }: NodeProps) {
   return (
     <div style={{
       background: isDark ? INITX_NODE_BG_DARK.initxInclude : INITX_NODE_BG.initxInclude,
-      borderLeft: `4px solid ${INITX_NODE_COLORS.initxInclude}`,
+      borderTop: `4px solid ${INITX_NODE_COLORS.initxInclude}`,
       borderRadius: 6,
       padding: '8px 12px',
       width: 190,
@@ -22,7 +22,7 @@ export function InitxIncludeNode({ data }: NodeProps) {
       transition: 'opacity 0.2s',
       color: isDark ? '#cbd5e1' : '#334155',
     }}>
-      <Handle type="target" position={Position.Left} />
+      <Handle type="target" position={Position.Top} />
       <div style={{ fontWeight: 700, marginBottom: 2, color: INITX_NODE_COLORS.initxInclude, fontSize: 11 }}>
         {'\u2197'} {data.name as string}
       </div>

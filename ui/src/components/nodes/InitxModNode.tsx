@@ -10,7 +10,7 @@ export function InitxModNode({ data }: NodeProps) {
   return (
     <div style={{
       background: isDark ? INITX_NODE_BG_DARK.initxMod : INITX_NODE_BG.initxMod,
-      borderLeft: `4px solid ${INITX_NODE_COLORS.initxMod}`,
+      borderTop: `4px solid ${INITX_NODE_COLORS.initxMod}`,
       borderRadius: 6,
       padding: '8px 12px',
       width: 170,
@@ -21,7 +21,7 @@ export function InitxModNode({ data }: NodeProps) {
       transition: 'opacity 0.2s',
       color: isDark ? '#cbd5e1' : '#334155',
     }}>
-      <Handle type="target" position={Position.Left} />
+      <Handle type="target" position={Position.Top} />
       <div style={{ fontWeight: 700, fontSize: 11, color: INITX_NODE_COLORS.initxMod }}>
         {'\u2B21'} {data.name as string}
       </div>

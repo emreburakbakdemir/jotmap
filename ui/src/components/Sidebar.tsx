@@ -8,6 +8,7 @@ import { useTheme } from '../utils/theme';
 const AVAILABLE_PROJECTS = ['jotform-rds'];
 
 export interface VisibleTypes {
+  firewall: boolean;
   lb: boolean;
   backendService: boolean;
   instanceGroup: boolean;
@@ -39,6 +40,7 @@ interface Props {
 }
 
 const TYPE_FILTER_ITEMS: { key: keyof VisibleTypes; label: string; icon: string; color: string }[] = [
+  { key: 'firewall',       label: 'Firewalls',        icon: '■', color: NODE_COLORS.firewall },
   { key: 'lb',             label: 'Load Balancers',   icon: '⬡', color: NODE_COLORS.lb },
   { key: 'backendService', label: 'Backend Services', icon: '◆', color: NODE_COLORS.backendService },
   { key: 'instanceGroup',  label: 'Instance Groups',  icon: '▣', color: NODE_COLORS.instanceGroup },
@@ -214,6 +216,7 @@ export function Sidebar({
         {isGcp && topology ? (
           <>
             {[
+              { label: 'Firewalls',        count: topology.firewalls.length,        color: NODE_COLORS.firewall },
               { label: 'Load Balancers',   count: topology.load_balancers.length,   color: NODE_COLORS.lb },
               { label: 'Backend Services', count: topology.backend_services.length, color: NODE_COLORS.backendService },
               { label: 'Instance Groups',  count: topology.instance_groups.length,  color: NODE_COLORS.instanceGroup },
@@ -274,8 +277,28 @@ export function Sidebar({
 
       {/* Resource Type Filters */}
       <div style={{ padding: '12px 16px', borderBottom: isGcp ? `1px solid ${t.border}` : 'none' }}>
-        <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
-          Show Resource Types
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+          <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            Show Resource Types
+          </div>
+          {isGcp && (() => {
+            const allOn = TYPE_FILTER_ITEMS.every(i => visibleTypes[i.key]);
+            return (
+              <button
+                onClick={() => {
+                  const next = {} as VisibleTypes;
+                  TYPE_FILTER_ITEMS.forEach(i => { next[i.key] = !allOn; });
+                  onVisibleTypesChange(next);
+                }}
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  fontSize: 10, color: t.textMuted, padding: 0, fontFamily: 'monospace',
+                }}
+              >
+                {allOn ? 'deselect all' : 'select all'}
+              </button>
+            );
+          })()}
         </div>
         {isGcp ? (
           TYPE_FILTER_ITEMS.map(item => (

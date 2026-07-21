@@ -111,10 +111,10 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
 
   const isOpen = (id: string) => openIds.has(id);
 
-  function sel(type: ResourceType, data: SelectedResource['data'], id: string) {
+  function sel(type: ResourceType, data: SelectedResource['data'], id: string, breadcrumb?: string[]) {
     return () => {
       openChildren(id);
-      onSelect(isSelected(selected, type, (data as unknown as { id: number }).id) ? null : { type, data });
+      onSelect(isSelected(selected, type, (data as unknown as { id: number }).id) ? null : { type, data, breadcrumb });
     };
   }
 
@@ -129,6 +129,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
     matches(r.name, search) && visibleStatuses[r.status as keyof VisibleStatuses] !== false
   ), [topology, search, visibleStatuses]);
   const visibleHcs = useMemo(() => topology.health_checks.filter(r => matches(r.name, search)), [topology, search]);
+  const visibleFws = useMemo(() => (topology.firewalls ?? []).filter(r => matches(r.name, search)), [topology, search]);
 
   // Auto-expand matching paths in nested tree
   useMemo(() => {
@@ -158,6 +159,25 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
   return (
     <div style={{ flex: 1, height: '100%', overflowY: 'auto', background: t.surface, fontFamily: 'monospace' }}>
 
+      {/* ── 0. FIREWALLS (flat) ── */}
+      {visibleTypes.firewall && <>
+        <SectionHeader
+          icon="■" label="Firewalls" color={NODE_COLORS.firewall}
+          count={visibleFws.length} total={(topology.firewalls ?? []).length}
+          collapsed={!!collapsed['fw']} onToggle={() => toggleSection('fw')} t={t}
+        />
+        {!collapsed['fw'] && (
+          <div>
+            {visibleFws.length === 0 ? noMatch
+              : visibleFws.map(fw => (
+                <ResourceRow key={fw.id} type="firewall" data={fw as unknown as import('./DetailPanel').ResourceData}
+                  selected={isSelected(selected, 'firewall', fw.id)}
+                  onSelect={() => onSelect(isSelected(selected, 'firewall', fw.id) ? null : { type: 'firewall', data: fw as unknown as import('./DetailPanel').ResourceData })} />
+              ))}
+          </div>
+        )}
+      </>}
+
       {/* ── 1. LOAD BALANCERS (nested tree) ── */}
       {visibleTypes.lb && <>
         <SectionHeader
@@ -171,6 +191,12 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
               : visibleLbs.map(lb => {
                 const lbId = `lb-${lb.name}`;
                 const lbOpen = isOpen(lbId);
+                const lbInstanceCount = lb.backend_services.reduce(
+                  (sum, bs) => sum + bs.backends.reduce((s, { group: ig }) => s + ig.instances.length, 0), 0
+                );
+                const lbCollapsedSummary = !lbOpen
+                  ? `${lb.backend_services.length} service${lb.backend_services.length !== 1 ? 's' : ''} · ${lbInstanceCount} instance${lbInstanceCount !== 1 ? 's' : ''}`
+                  : undefined;
                 return (
                   <div key={lb.id} style={{ borderBottom: `1px solid ${t.border}` }}>
                     <div style={{ display: 'flex', alignItems: 'stretch' }}>
@@ -180,6 +206,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                       <div style={{ flex: 1 }}>
                         <ResourceRow type="lb" data={lb} indent={0}
                           selected={isSelected(selected, 'lb', lb.id)}
+                          collapsedSummary={lbCollapsedSummary}
                           onSelect={sel('lb', lb, lbId)} />
                       </div>
                     </div>
@@ -189,6 +216,10 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                         {lb.backend_services.map(bs => {
                           const bsId = `bs-${lb.name}-${bs.name}`;
                           const bsOpen = isOpen(bsId);
+                          const bsInstanceCount = bs.backends.reduce((s, { group: ig }) => s + ig.instances.length, 0);
+                          const bsCollapsedSummary = !bsOpen
+                            ? `${bs.backends.length} group${bs.backends.length !== 1 ? 's' : ''} · ${bsInstanceCount} instance${bsInstanceCount !== 1 ? 's' : ''}`
+                            : undefined;
                           return (
                             <div key={bs.id}>
                               <div style={{ display: 'flex', alignItems: 'stretch' }}>
@@ -198,7 +229,8 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                 <div style={{ flex: 1 }}>
                                   <ResourceRow type="backendService" data={bs} indent={1}
                                     selected={isSelected(selected, 'backendService', bs.id)}
-                                    onSelect={sel('backendService', bs, bsId)} />
+                                    collapsedSummary={bsCollapsedSummary}
+                                    onSelect={sel('backendService', bs, bsId, [lb.name])} />
                                 </div>
                               </div>
 
@@ -210,6 +242,9 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                     const filteredVms = ig.instances.filter(
                                       vm => visibleStatuses[vm.status as keyof VisibleStatuses] !== false
                                     );
+                                    const igCollapsedSummary = !igOpen
+                                      ? `${ig.instances.length} instance${ig.instances.length !== 1 ? 's' : ''}`
+                                      : undefined;
                                     return (
                                       <div key={ig.id}>
                                         <div style={{ display: 'flex', alignItems: 'stretch' }}>
@@ -219,7 +254,8 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                           <div style={{ flex: 1 }}>
                                             <ResourceRow type="instanceGroup" data={ig} indent={2}
                                               selected={isSelected(selected, 'instanceGroup', ig.id)}
-                                              onSelect={sel('instanceGroup', ig, igId)} />
+                                              collapsedSummary={igCollapsedSummary}
+                                              onSelect={sel('instanceGroup', ig, igId, [lb.name, bs.name])} />
                                           </div>
                                         </div>
                                         {igOpen && (
@@ -229,7 +265,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                               : filteredVms.map(vm => (
                                                 <ResourceRow key={vm.id} type="instance" data={vm} indent={3}
                                                   selected={isSelected(selected, 'instance', vm.id)}
-                                                  onSelect={() => onSelect(isSelected(selected, 'instance', vm.id) ? null : { type: 'instance', data: vm })} />
+                                                  onSelect={() => onSelect(isSelected(selected, 'instance', vm.id) ? null : { type: 'instance', data: vm, breadcrumb: [lb.name, bs.name, ig.name] })} />
                                               ))}
                                           </div>
                                         )}
@@ -239,7 +275,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                   {bs.health_checks.map(hc => (
                                     <ResourceRow key={hc.id} type="healthCheck" data={hc} indent={2}
                                       selected={isSelected(selected, 'healthCheck', hc.id)}
-                                      onSelect={() => onSelect(isSelected(selected, 'healthCheck', hc.id) ? null : { type: 'healthCheck', data: hc })} />
+                                      onSelect={() => onSelect(isSelected(selected, 'healthCheck', hc.id) ? null : { type: 'healthCheck', data: hc, breadcrumb: [lb.name, bs.name] })} />
                                   ))}
                                 </div>
                               )}

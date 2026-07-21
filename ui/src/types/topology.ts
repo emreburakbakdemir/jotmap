@@ -6,6 +6,7 @@ export interface Topology {
   instance_groups: EmbeddedInstanceGroup[];
   instances: Instance[];
   health_checks: HealthCheck[];
+  firewalls: Firewall[];
 }
 
 export interface EmbeddedLoadBalancer {
@@ -50,6 +51,7 @@ export interface Instance {
   status: string;            // "RUNNING" | "TERMINATED" | "STOPPED"
   tags?: string[];
   initx?: InitxMatch;
+  firewalls?: Firewall[];
 }
 
 export interface InitxMatch {
@@ -61,6 +63,31 @@ export interface InitxMatch {
 export interface Supervisor {
   name: string;
   remove: boolean;
+}
+
+export interface FirewallAllowed {
+  protocol: string;
+  ports?: string[];
+}
+
+export interface FirewallDenied {
+  protocol: string;
+  ports?: string[];
+}
+
+export interface Firewall {
+  name: string;
+  id: string;
+  network: string;
+  direction: string;
+  priority: number;
+  disabled: boolean;
+  source_ranges?: string[];
+  dest_ranges?: string[];
+  source_tags?: string[];
+  target_tags?: string[];
+  allowed?: FirewallAllowed[];
+  denied?: FirewallDenied[];
 }
 
 export interface HealthCheck {

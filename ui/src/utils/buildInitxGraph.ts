@@ -143,7 +143,7 @@ export function buildInitxGraph(opts: BuildInitxGraphOptions): { nodes: Node[]; 
   // Run dagre layout
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
-  g.setGraph({ rankdir: 'LR', nodesep: 50, ranksep: 180 });
+  g.setGraph({ rankdir: 'TB', nodesep: 50, ranksep: 110 });
 
   for (const node of nodes) {
     const dims = INITX_NODE_DIMENSIONS[node.type as keyof typeof INITX_NODE_DIMENSIONS];
