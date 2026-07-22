@@ -69,10 +69,10 @@ func (d *GCPDiscovery) DiscoverLoadBalancers(ctx context.Context) ([]LoadBalance
 			}
 			results = append(results, lb)
 			if lbType == "global" {
-				fmt.Printf("  Found global load balancer: %s (%d backend services)\n",
+				fmt.Fprintf(d.Progress, "  Found global load balancer: %s (%d backend services)\n",
 					fr.GetName(), len(details.BackendServices))
 			} else {
-				fmt.Printf("  Found regional load balancer: %s (region: %s, %d backend services)\n",
+				fmt.Fprintf(d.Progress, "  Found regional load balancer: %s (region: %s, %d backend services)\n",
 					fr.GetName(), region, len(details.BackendServices))
 			}
 		}

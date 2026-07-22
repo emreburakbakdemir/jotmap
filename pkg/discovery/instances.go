@@ -49,7 +49,7 @@ func (d *GCPDiscovery) DiscoverInstances(ctx context.Context) ([]Instance, error
 				Status:      inst.GetStatus(),
 				Tags:        inst.GetTags().GetItems(),
 			})
-			fmt.Printf("  Found instance: %s (zone: %s, status: %s)\n",
+			fmt.Fprintf(d.Progress, "  Found instance: %s (zone: %s, status: %s)\n",
 				inst.GetName(), zone, inst.GetStatus())
 		}
 	}

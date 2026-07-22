@@ -49,7 +49,7 @@ func (d *GCPDiscovery) DiscoverInstanceGroups(ctx context.Context) ([]InstanceGr
 				TargetSize: &targetSize,
 				Instances:  instances,
 			})
-			fmt.Printf("Found managed instance group: %s (zone: %s, %d instances)\n",
+			fmt.Fprintf(d.Progress, "Found managed instance group: %s (zone: %s, %d instances)\n",
 				ig.GetName(), zone, len(instances))
 
 			if managedNames[zone] == nil {
@@ -95,7 +95,7 @@ func (d *GCPDiscovery) DiscoverInstanceGroups(ctx context.Context) ([]InstanceGr
 				Size:      &size,
 				Instances: instances,
 			})
-			fmt.Printf("Found unmanaged instance group: %s (zone: %s, %d instances)\n",
+			fmt.Fprintf(d.Progress, "Found unmanaged instance group: %s (zone: %s, %d instances)\n",
 				ig.GetName(), zone, len(instances))
 		}
 	}
