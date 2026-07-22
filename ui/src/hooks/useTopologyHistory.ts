@@ -44,21 +44,31 @@ export function useTopologyHistory(projectId: string, liveTopology: Topology | n
 
     // Switching projects drops any pinned selection — it belonged to the old project.
     useEffect(() => {
+        pinnedIdRef.current = null;
         setSelectedId(null);
         setPinnedTopology(null);
         setPinnedError(null);
+        setPinnedLoading(false);
     }, [projectId]);
 
     const selectEntry = useCallback((id: string | null) => {
         setSelectedId(id);
         if (id === null) {
+            // "Latest (live)" swaps in immediately — the live topology is
+            // already loaded, there's nothing to wait for.
+            pinnedIdRef.current = null;
             setPinnedTopology(null);
             setPinnedError(null);
+            setPinnedLoading(false);
             return;
         }
         pinnedIdRef.current = id;
         setPinnedLoading(true);
         setPinnedError(null);
+        // Deliberately keep showing the previous pinnedTopology (or the live
+        // one) until this fetch resolves, so the "discovered at" info and
+        // the list/graph only change once the newly selected discovery has
+        // actually loaded — not the instant the dropdown selection changes.
         fetch(`/api/topology/history/${encodeURIComponent(id)}?project_id=${encodeURIComponent(projectId)}`)
             .then(res => {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);

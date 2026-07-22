@@ -43,7 +43,12 @@ export default function App() {
   const consoleProjectId = watch.status?.watching ? (watch.status.project_id ?? null) : (discoverProjectId || null);
   const consoleLines = useDiscoverLog(consoleProjectId);
 
-  const displayedGcpTopology = history.selectedId ? history.pinnedTopology : gcpTopology;
+  // Keep showing whatever was already loaded until the newly selected
+  // history entry actually finishes loading — history.pinnedTopology only
+  // updates once its fetch resolves (see useTopologyHistory), so falling
+  // back to gcpTopology here just covers the brief window before the very
+  // first history selection has ever resolved.
+  const displayedGcpTopology = history.pinnedTopology ?? gcpTopology;
 
   function handleProjectChange(project: string) {
     setSelectedProject(project);
