@@ -42,7 +42,7 @@ export function HealthCheckNode({ data }: NodeProps) {
 
       <div style={{ padding: '8px 12px 6px', borderBottom: `1px solid ${isDark ? '#1e293b' : '#e2e8f0'}` }}>
         <div style={{ fontSize: 9, fontWeight: 700, color: NODE_COLORS.healthCheck, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
-          ♥ Health Check
+          Health Check
         </div>
         <div style={{ fontWeight: 700, fontSize: 12, color: NODE_COLORS.healthCheck, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {data.name as string}

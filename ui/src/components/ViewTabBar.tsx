@@ -7,6 +7,8 @@ interface Props {
   activeTab: ViewMode;
   onTabChange: (tab: ViewMode) => void;
   onDiscover?: () => void;
+  watching?: boolean;
+  justDiscovered?: boolean;
 }
 
 const tabs: { key: ViewMode; label: string; icon: string }[] = [
@@ -14,7 +16,7 @@ const tabs: { key: ViewMode; label: string; icon: string }[] = [
   { key: 'graph', label: 'Graph', icon: '\u25C8' },
 ];
 
-export function ViewTabBar({ activeTab, onTabChange, onDiscover }: Props) {
+export function ViewTabBar({ activeTab, onTabChange, onDiscover, watching, justDiscovered }: Props) {
   const { isDark } = useTheme();
   const t = isDark ? THEME.dark : THEME.light;
 
@@ -53,9 +55,12 @@ export function ViewTabBar({ activeTab, onTabChange, onDiscover }: Props) {
         <button
           onClick={onDiscover}
           style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
             padding: '8px 14px',
             margin: '5px 8px',
-            background: '#3b82f6',
+            background: justDiscovered ? '#22c55e' : '#3b82f6',
             color: '#fff',
             border: 'none',
             borderRadius: 4,
@@ -65,11 +70,31 @@ export function ViewTabBar({ activeTab, onTabChange, onDiscover }: Props) {
             fontWeight: 700,
             flexShrink: 0,
             letterSpacing: '0.3px',
+            transition: 'background 0.3s ease',
           }}
         >
-          ⬡ Discover
+          {watching ? (
+            <>
+              <span style={{
+                width: 7, height: 7, borderRadius: '50%',
+                background: justDiscovered ? '#fff' : '#22c55e',
+                boxShadow: justDiscovered ? '0 0 4px #fff' : '0 0 4px #22c55e',
+                display: 'inline-block',
+                animation: justDiscovered ? 'none' : 'jotmap-watch-pulse 1.6s ease-in-out infinite',
+              }} />
+              {justDiscovered ? 'Discovered!' : 'Watching'}
+            </>
+          ) : (
+            <>⬡ Discover</>
+          )}
         </button>
       )}
+      <style>{`
+        @keyframes jotmap-watch-pulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.35; }
+        }
+      `}</style>
     </div>
   );
 }

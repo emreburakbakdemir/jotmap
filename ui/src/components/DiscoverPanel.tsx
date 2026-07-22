@@ -3,21 +3,57 @@ import { THEME } from '../utils/constants';
 import { useTheme } from '../utils/theme';
 import { useDiscover } from '../hooks/useDiscover';
 import { useAuthStatus } from '../hooks/useAuthStatus';
+import type { UseWatchResult } from '../hooks/useWatch';
 
 interface Props {
     onDiscovered: () => void;
     onClose: () => void;
+    watch: UseWatchResult;
 }
 
-export function DiscoverPanel({ onDiscovered, onClose }: Props) {
+const INTERVAL_PRESETS = [
+    { label: '1 min', seconds: 60 },
+    { label: '5 min', seconds: 300 },
+    { label: '15 min', seconds: 900 },
+    { label: '30 min', seconds: 1800 },
+    { label: '1 hr', seconds: 3600 },
+];
+
+function formatClock(iso: string): string {
+    return new Date(iso).toLocaleTimeString(undefined, {
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    });
+}
+
+export function DiscoverPanel({ onDiscovered, onClose, watch }: Props) {
     const { isDark } = useTheme();
     const t = isDark ? THEME.dark : THEME.light;
     const [projectId, setProjectId] = useState('');
+    const [watchEnabled, setWatchEnabled] = useState(false);
+    const [intervalSeconds, setIntervalSeconds] = useState(300);
     const logRef    = useRef<HTMLDivElement>(null);
     const loginRef  = useRef<HTMLDivElement>(null);
 
     const { discovering, progress, summary, error, discover } = useDiscover(onDiscovered);
     const { status, checking, loggingIn, revoking, loginProgress, loginError, revokeError, login, revoke } = useAuthStatus();
+
+    const isWatching = watch.status?.watching ?? false;
+
+    useEffect(() => {
+        if (isWatching && watch.status?.project_id) {
+            setProjectId(watch.status.project_id);
+            setWatchEnabled(true);
+            if (watch.status.interval_seconds) setIntervalSeconds(watch.status.interval_seconds);
+        }
+    }, [isWatching, watch.status?.project_id, watch.status?.interval_seconds]);
+
+    function handleDiscoverClick() {
+        if (watchEnabled) {
+            watch.startWatch(projectId, intervalSeconds);
+        } else {
+            discover(projectId);
+        }
+    }
 
     useEffect(() => {
         if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
@@ -155,14 +191,14 @@ export function DiscoverPanel({ onDiscovered, onClose }: Props) {
                 </div>
 
                 {/* Input row */}
-                <div style={{ padding: '16px 18px', display: 'flex', gap: 8 }}>
+                <div style={{ padding: '16px 18px 8px', display: 'flex', gap: 8 }}>
                     <input
                         type="text"
                         placeholder="GCP project ID"
                         value={projectId}
                         onChange={e => setProjectId(e.target.value)}
-                        onKeyDown={e => e.key === 'Enter' && projectId && !discovering && authed && discover(projectId)}
-                        disabled={discovering || !authed}
+                        onKeyDown={e => e.key === 'Enter' && projectId && !discovering && authed && handleDiscoverClick()}
+                        disabled={discovering || !authed || isWatching}
                         style={{
                             flex: 1,
                             padding: '7px 10px',
@@ -177,24 +213,111 @@ export function DiscoverPanel({ onDiscovered, onClose }: Props) {
                         }}
                     />
                     <button
-                        onClick={() => discover(projectId)}
-                        disabled={!projectId || discovering || !authed}
+                        onClick={handleDiscoverClick}
+                        disabled={!projectId || discovering || !authed || watch.starting || isWatching}
                         style={{
                             padding: '7px 16px',
                             fontSize: 12,
                             fontFamily: 'monospace',
                             fontWeight: 700,
-                            background: discovering || !projectId || !authed ? t.border : '#3b82f6',
-                            color: discovering || !projectId || !authed ? t.textMuted : '#fff',
+                            background: discovering || !projectId || !authed || isWatching ? t.border : '#3b82f6',
+                            color: discovering || !projectId || !authed || isWatching ? t.textMuted : '#fff',
                             border: 'none',
                             borderRadius: 4,
-                            cursor: discovering || !projectId || !authed ? 'not-allowed' : 'pointer',
+                            cursor: discovering || !projectId || !authed || isWatching ? 'not-allowed' : 'pointer',
                             transition: 'background 0.15s',
                         }}
                     >
-                        {discovering ? 'Running...' : 'Discover'}
+                        {discovering ? 'Running...' : watch.starting ? 'Starting...' : watchEnabled ? 'Start Watch' : 'Discover'}
                     </button>
                 </div>
+
+                {/* Watch mode row */}
+                <div style={{
+                    padding: '0 18px 16px',
+                    display: 'flex', alignItems: 'center', gap: 10,
+                }}>
+                    <label style={{
+                        display: 'flex', alignItems: 'center', gap: 6,
+                        fontSize: 11, color: t.textMuted, cursor: isWatching ? 'default' : 'pointer',
+                    }}>
+                        <input
+                            type="checkbox"
+                            checked={watchEnabled}
+                            disabled={isWatching}
+                            onChange={e => setWatchEnabled(e.target.checked)}
+                        />
+                        Watch mode
+                    </label>
+                    {watchEnabled && (
+                        <select
+                            value={intervalSeconds}
+                            disabled={isWatching}
+                            onChange={e => setIntervalSeconds(Number(e.target.value))}
+                            style={{
+                                padding: '4px 8px',
+                                fontSize: 11,
+                                fontFamily: 'monospace',
+                                background: t.surface,
+                                color: t.inputText,
+                                border: `1px solid ${t.border}`,
+                                borderRadius: 4,
+                                outline: 'none',
+                            }}
+                        >
+                            {INTERVAL_PRESETS.map(p => (
+                                <option key={p.seconds} value={p.seconds}>every {p.label}</option>
+                            ))}
+                        </select>
+                    )}
+                    {isWatching && (
+                        <>
+                            <span style={{
+                                fontSize: 10, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4,
+                                color: watch.justDiscovered ? '#22c55e' : '#22c55e',
+                            }}>
+                                <span style={{
+                                    width: 6, height: 6, borderRadius: '50%', background: '#22c55e', display: 'inline-block',
+                                    boxShadow: watch.justDiscovered ? '0 0 5px #22c55e' : undefined,
+                                }} />
+                                {watch.justDiscovered ? 'discovered just now' : `watching ${watch.status?.project_id}`}
+                            </span>
+                            <button
+                                onClick={() => { watch.stopWatch(); setWatchEnabled(false); }}
+                                style={{
+                                    padding: '3px 10px', fontSize: 10,
+                                    fontFamily: 'monospace', fontWeight: 700,
+                                    background: '#ef444420', color: '#ef4444',
+                                    border: '1px solid #ef444440', borderRadius: 3,
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                stop
+                            </button>
+                        </>
+                    )}
+                </div>
+                {isWatching && (watch.status?.last_run || watch.status?.next_run) && (
+                    <div style={{ margin: '-10px 18px 14px', fontSize: 10, color: t.textMuted }}>
+                        {watch.status?.last_run && (
+                            <>Last discovery: {formatClock(watch.status.last_run)}{watch.status.run_count ? ` (run #${watch.status.run_count})` : ''} · </>
+                        )}
+                        {watch.status?.next_run && <>Next: {formatClock(watch.status.next_run)}</>}
+                    </div>
+                )}
+                {watch.error && (
+                    <div style={{
+                        margin: '0 18px 12px',
+                        padding: '8px 12px',
+                        fontSize: 11,
+                        color: '#ef4444',
+                        background: '#ef444415',
+                        border: '1px solid #ef444440',
+                        borderRadius: 4,
+                    }}>
+                        {watch.error}
+                    </div>
+                )}
 
                 {/* Progress log */}
                 {(progress.length > 0 || discovering) && (

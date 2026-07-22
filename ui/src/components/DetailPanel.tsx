@@ -42,18 +42,18 @@ interface Field {
   value: string | number | null | undefined;
 }
 
-const TYPE_META: Record<ResourceType, { label: string; icon: string }> = {
-  firewall:        { label: 'Firewall',        icon: '■' },
-  lb:              { label: 'Load Balancer',   icon: '⬡' },
-  backendService:  { label: 'Backend Service', icon: '◆' },
-  instanceGroup:   { label: 'Instance Group',  icon: '▣' },
-  instance:        { label: 'Instance',        icon: '●' },
-  healthCheck:     { label: 'Health Check',    icon: '♥' },
-  initxRule:       { label: 'Initx Rule',      icon: '◈' },
-  initxSupervisor: { label: 'Supervisor',      icon: '▸' },
-  pkgxConfig:      { label: 'Pkgx Config',     icon: '◇' },
-  initxInclude:    { label: 'Include',         icon: '↗' },
-  initxMod:        { label: 'Mod',             icon: '⬡' },
+const TYPE_META: Record<ResourceType, { label: string }> = {
+  firewall:        { label: 'Firewall' },
+  lb:              { label: 'Load Balancer' },
+  backendService:  { label: 'Backend Service' },
+  instanceGroup:   { label: 'Instance Group' },
+  instance:        { label: 'Instance' },
+  healthCheck:     { label: 'Health Check' },
+  initxRule:       { label: 'Initx Rule' },
+  initxSupervisor: { label: 'Supervisor' },
+  pkgxConfig:      { label: 'Pkgx Config' },
+  initxInclude:    { label: 'Include' },
+  initxMod:        { label: 'Mod' },
 };
 
 function getFields(type: ResourceType, data: ResourceData): Field[] {
@@ -317,7 +317,7 @@ export function DetailPanel({ selected, onClose }: Props) {
           </div>
         )}
         <div style={{ fontSize: 15, fontWeight: 700, color: t.textPrimary, marginBottom: 4, paddingRight: 24 }}>
-          {meta.icon} {name}
+          {name}
         </div>
         <div style={{ fontSize: 11, color: headerColor, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           {meta.label}

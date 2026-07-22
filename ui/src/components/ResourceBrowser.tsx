@@ -44,10 +44,10 @@ function isSelected(selected: SelectedResource | null, type: string, id: string 
 }
 
 function SectionHeader({
-  icon, label, color, count, total, collapsed,
+  label, color, count, total, collapsed,
   onToggle, t,
 }: {
-  icon: string; label: string; color: string;
+  label: string; color: string;
   count: number; total: number; collapsed: boolean;
   onToggle: () => void;
   t: typeof THEME.light | typeof THEME.dark;
@@ -62,7 +62,6 @@ function SectionHeader({
         position: 'sticky', top: 0, zIndex: 2, userSelect: 'none',
       }}
     >
-      <span style={{ color, fontSize: 13 }}>{icon}</span>
       <span style={{ fontWeight: 700, fontSize: 12, color: t.textPrimary, flex: 1 }}>{label}</span>
       <span style={{
         fontSize: 11, color, background: `${color}15`,
@@ -162,7 +161,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       {/* ── 0. FIREWALLS (flat) ── */}
       {visibleTypes.firewall && <>
         <SectionHeader
-          icon="■" label="Firewalls" color={NODE_COLORS.firewall}
+          label="Firewalls" color={NODE_COLORS.firewall}
           count={visibleFws.length} total={(topology.firewalls ?? []).length}
           collapsed={!!collapsed['fw']} onToggle={() => toggleSection('fw')} t={t}
         />
@@ -181,7 +180,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       {/* ── 1. LOAD BALANCERS (nested tree) ── */}
       {visibleTypes.lb && <>
         <SectionHeader
-          icon="⬡" label="Load Balancers" color={NODE_COLORS.lb}
+          label="Load Balancers" color={NODE_COLORS.lb}
           count={visibleLbs.length} total={topology.load_balancers.length}
           collapsed={!!collapsed['lb']} onToggle={() => toggleSection('lb')} t={t}
         />
@@ -295,7 +294,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       {/* ── 2. BACKEND SERVICES (flat) ── */}
       {visibleTypes.backendService && <>
         <SectionHeader
-          icon="◆" label="Backend Services" color={NODE_COLORS.backendService}
+          label="Backend Services" color={NODE_COLORS.backendService}
           count={visibleBs.length} total={topology.backend_services.length}
           collapsed={!!collapsed['bs']} onToggle={() => toggleSection('bs')} t={t}
         />
@@ -314,7 +313,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       {/* ── 3. INSTANCE GROUPS (flat) ── */}
       {visibleTypes.instanceGroup && <>
         <SectionHeader
-          icon="▣" label="Instance Groups" color={NODE_COLORS.instanceGroup}
+          label="Instance Groups" color={NODE_COLORS.instanceGroup}
           count={visibleIg.length} total={topology.instance_groups.length}
           collapsed={!!collapsed['ig']} onToggle={() => toggleSection('ig')} t={t}
         />
@@ -333,7 +332,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       {/* ── 4. INSTANCES (flat) ── */}
       {visibleTypes.instance && <>
         <SectionHeader
-          icon="●" label="Instances" color="#64748b"
+          label="Instances" color="#64748b"
           count={visibleVms.length} total={topology.instances.length}
           collapsed={!!collapsed['vm']} onToggle={() => toggleSection('vm')} t={t}
         />
@@ -352,7 +351,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       {/* ── 5. HEALTH CHECKS (flat) ── */}
       {visibleTypes.healthCheck && <>
         <SectionHeader
-          icon="♥" label="Health Checks" color={NODE_COLORS.healthCheck}
+          label="Health Checks" color={NODE_COLORS.healthCheck}
           count={visibleHcs.length} total={topology.health_checks.length}
           collapsed={!!collapsed['hc']} onToggle={() => toggleSection('hc')} t={t}
         />

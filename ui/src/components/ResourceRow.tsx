@@ -58,20 +58,6 @@ function getAccentColor(type: ResourceType, data: unknown): string {
   return NODE_COLORS[type as keyof typeof NODE_COLORS] ?? '#94a3b8';
 }
 
-const TYPE_ICONS: Record<ResourceType, string> = {
-  firewall:        '■',
-  lb:              '⬡',
-  backendService:  '◆',
-  instanceGroup:   '▣',
-  instance:        '●',
-  healthCheck:     '♥',
-  initxRule:       '◈',
-  initxSupervisor: '▸',
-  pkgxConfig:      '◇',
-  initxInclude:    '↗',
-  initxMod:        '⬡',
-};
-
 interface Props {
   type: ResourceType;
   data: ResourceData;
@@ -104,9 +90,6 @@ export function ResourceRow({ type, data, indent = 0, selected = false, collapse
         transition: 'background 0.15s, border-color 0.15s',
       }}
     >
-      <span style={{ color: accent, fontSize: 11, width: 12, flexShrink: 0 }}>
-        {TYPE_ICONS[type]}
-      </span>
       <span style={{
         fontFamily: 'monospace',
         fontSize: 12,
