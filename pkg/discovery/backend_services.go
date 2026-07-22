@@ -66,9 +66,9 @@ func (d *GCPDiscovery) DiscoverBackendServices(ctx context.Context) ([]BackendSe
 
 			results = append(results, bsData)
 			if bsType == "global" {
-				fmt.Printf("  Found global backend service: %s\n", bs.GetName())
+				fmt.Fprintf(d.Progress, "  Found global backend service: %s\n", bs.GetName())
 			} else {
-				fmt.Printf("  Found regional backend service: %s (region: %s)\n", bs.GetName(), region)
+				fmt.Fprintf(d.Progress, "  Found regional backend service: %s (region: %s)\n", bs.GetName(), region)
 			}
 		}
 	}

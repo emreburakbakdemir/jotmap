@@ -25,7 +25,7 @@ export function InitxRuleNode({ data }: NodeProps) {
       <Handle type="target" position={Position.Top} style={{ visibility: 'hidden' }} />
       <Handle type="source" position={Position.Bottom} />
       <div style={{ fontWeight: 700, marginBottom: 4, color: INITX_NODE_COLORS.initxRule, fontSize: 12 }}>
-        {'\u25C8'} {data.pattern as string}
+        {data.pattern as string}
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         {(data.continue as boolean) && (

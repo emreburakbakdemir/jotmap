@@ -21,12 +21,13 @@ Thumbs.db
 .env
 .env.local
 
-jotmap*.md
-*reference*.md
-topology_*
-initx_topology*
+# Claude Code
 .claude
 
-test
+# Discovery output
+topology_*
+initx_topology*
+ui/public/data/
 
-jotmmap.py
+# initx, pkgx files
+*.yml

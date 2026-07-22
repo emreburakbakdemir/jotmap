@@ -21,16 +21,58 @@ import (
 // location the CLI's `jotmap discover` command has always written to.
 const dataDir = "ui/public/data"
 
+// historyDir stores a bounded number of past discovery snapshots per
+// project so the UI can let users browse recent discoveries over time.
+const historyDir = "ui/public/data/history"
+
+// maxHistoryPerProject caps how many past discoveries are retained per
+// project, both in memory and on disk.
+const maxHistoryPerProject = 10
+
+// historyEntry is one retained discovery snapshot.
+type historyEntry struct {
+	ID           string              `json:"id"` // topology.DiscoveredAt in RFC3339Nano, unique per discovery
+	ProjectID    string              `json:"project_id"`
+	DiscoveredAt time.Time           `json:"discovered_at"`
+	Topology     *discovery.Topology `json:"-"`
+}
+
+type historySummary struct {
+	ID           string `json:"id"`
+	ProjectID    string `json:"project_id"`
+	DiscoveredAt string `json:"discovered_at"`
+}
+
 type Server struct {
-	mu        sync.RWMutex
-	topology  *discovery.Topology
-	initxPath string // optional path to initx.yml for correlation
-	uiFS      fs.FS  // embedded or live UI file system
+	mu          sync.RWMutex
+	topology    *discovery.Topology
+	initxPath   string // optional path to initx.yml for correlation
+	uiFS        fs.FS  // embedded or live UI file system
+	discoverLog *discoverLog
+
+	historyMu sync.Mutex
+	history   map[string][]historyEntry // projectID -> entries, oldest first, capped at maxHistoryPerProject
+
+	watchMu       sync.Mutex
+	watching      bool
+	watchProject  string
+	watchInterval time.Duration
+	watchNextRun  time.Time
+	watchLastRun  time.Time
+	watchRunCount int
+	watchLastErr  string
+	watchStop     chan struct{}
 }
 
 func New(initxPath string, uiFS fs.FS) *Server {
-	s := &Server{initxPath: initxPath, uiFS: uiFS}
+	s := &Server{
+		initxPath:   initxPath,
+		uiFS:        uiFS,
+		history:     make(map[string][]historyEntry),
+		discoverLog: newDiscoverLog(),
+	}
 	s.loadLatestCache()
+	s.loadHistoryFromDisk()
 	return s
 }
 
@@ -83,6 +125,119 @@ func (s *Server) saveCache(topology *discovery.Topology) {
 	}
 }
 
+// historyFileName builds the on-disk name for a history snapshot. The
+// discovery timestamp is embedded so files sort chronologically and double
+// as the entry's unique ID.
+func historyFileName(projectID string, discoveredAt time.Time) string {
+	return filepath.Join(historyDir, fmt.Sprintf("%s_%s.json", projectID, discoveredAt.Format("20060102T150405.000000000Z0700")))
+}
+
+// loadHistoryFromDisk repopulates in-memory history from historyDir so
+// recent discoveries remain browsable across a server restart.
+func (s *Server) loadHistoryFromDisk() {
+	matches, err := filepath.Glob(filepath.Join(historyDir, "*.json"))
+	if err != nil || len(matches) == 0 {
+		return
+	}
+	sort.Strings(matches) // filenames embed timestamps, so lexical sort is chronological
+
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+
+	for _, path := range matches {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var topology discovery.Topology
+		if err := json.Unmarshal(data, &topology); err != nil {
+			continue
+		}
+		entry := historyEntry{
+			ID:           topology.DiscoveredAt.Format(time.RFC3339Nano),
+			ProjectID:    topology.ProjectID,
+			DiscoveredAt: topology.DiscoveredAt,
+			Topology:     &topology,
+		}
+		entries := s.history[entry.ProjectID]
+		entries = append(entries, entry)
+		if len(entries) > maxHistoryPerProject {
+			evicted := entries[:len(entries)-maxHistoryPerProject]
+			entries = entries[len(entries)-maxHistoryPerProject:]
+			for _, ev := range evicted {
+				os.Remove(historyFileName(ev.ProjectID, ev.DiscoveredAt))
+			}
+		}
+		s.history[entry.ProjectID] = entries
+	}
+}
+
+// addHistory records a new discovery snapshot for projectID, persists it to
+// disk, and evicts the oldest entry once more than maxHistoryPerProject are
+// retained. Returns the new entry's ID.
+func (s *Server) addHistory(topology *discovery.Topology) string {
+	entry := historyEntry{
+		ID:           topology.DiscoveredAt.Format(time.RFC3339Nano),
+		ProjectID:    topology.ProjectID,
+		DiscoveredAt: topology.DiscoveredAt,
+		Topology:     topology,
+	}
+
+	if err := os.MkdirAll(historyDir, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: failed to create %s: %v\n", historyDir, err)
+	} else if data, err := json.MarshalIndent(topology, "", "  "); err == nil {
+		if err := os.WriteFile(historyFileName(entry.ProjectID, entry.DiscoveredAt), data, 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to write history snapshot: %v\n", err)
+		}
+	}
+
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+
+	entries := append(s.history[entry.ProjectID], entry)
+	if len(entries) > maxHistoryPerProject {
+		evicted := entries[0]
+		entries = entries[1:]
+		os.Remove(historyFileName(evicted.ProjectID, evicted.DiscoveredAt))
+	}
+	s.history[entry.ProjectID] = entries
+
+	return entry.ID
+}
+
+// historyList returns lightweight summaries for a project's retained
+// discoveries, most recent first.
+func (s *Server) historyList(projectID string) []historySummary {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+
+	entries := s.history[projectID]
+	summaries := make([]historySummary, 0, len(entries))
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		summaries = append(summaries, historySummary{
+			ID:           e.ID,
+			ProjectID:    e.ProjectID,
+			DiscoveredAt: e.DiscoveredAt.Format(time.RFC3339),
+		})
+	}
+	return summaries
+}
+
+// historyGet finds a retained topology snapshot by project and entry ID.
+// Returns nil once the entry has aged out past maxHistoryPerProject.
+func (s *Server) historyGet(projectID, id string) *discovery.Topology {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+
+	for _, e := range s.history[projectID] {
+		if e.ID == id {
+			return e.Topology
+		}
+	}
+	return nil
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
@@ -91,7 +246,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/revoke", s.handleAuthRevoke)
 	mux.HandleFunc("POST /api/discover", s.handleDiscover)
 	mux.HandleFunc("GET /api/discover/stream", s.handleDiscoverStream)
+	mux.HandleFunc("GET /api/discover/log/stream", s.handleDiscoverLogStream)
 	mux.HandleFunc("GET /api/topology", s.handleTopology)
+	mux.HandleFunc("GET /api/topology/history", s.handleTopologyHistoryList)
+	mux.HandleFunc("GET /api/topology/history/{id}", s.handleTopologyHistoryGet)
+	mux.HandleFunc("POST /api/watch/start", s.handleWatchStart)
+	mux.HandleFunc("POST /api/watch/stop", s.handleWatchStop)
+	mux.HandleFunc("GET /api/watch/status", s.handleWatchStatus)
 
 	fileServer := http.FileServer(http.FS(s.uiFS))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -142,24 +303,11 @@ func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d := discovery.New(req.ProjectID)
-	topology, err := d.DiscoverAll()
+	topology, err := s.runDiscovery(req.ProjectID)
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"%v"}`, err), http.StatusInternalServerError)
 		return
 	}
-
-	if s.initxPath != "" {
-		rules, err := initx.ParseRules(s.initxPath)
-		if err == nil {
-			correlate.Correlate(topology, rules)
-		}
-	}
-
-	s.mu.Lock()
-	s.topology = topology
-	s.mu.Unlock()
-	s.saveCache(topology)
 
 	resp := discoverResponse{
 		ProjectID:    topology.ProjectID,
@@ -189,6 +337,39 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(topology)
 }
 
+func (s *Server) handleTopologyHistoryList(w http.ResponseWriter, r *http.Request) {
+	projectID := r.URL.Query().Get("project_id")
+	if projectID == "" {
+		http.Error(w, `{"error":"project_id query param required"}`, http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(s.historyList(projectID))
+}
+
+func (s *Server) handleTopologyHistoryGet(w http.ResponseWriter, r *http.Request) {
+	projectID := r.URL.Query().Get("project_id")
+	id := r.PathValue("id")
+	if projectID == "" || id == "" {
+		http.Error(w, `{"error":"project_id query param and id are required"}`, http.StatusBadRequest)
+		return
+	}
+
+	topology := s.historyGet(projectID, id)
+	if topology == nil {
+		http.Error(w, `{"error":"history entry not found"}`, http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(topology)
+}
+
+// handleDiscoverStream runs one discovery pass and reports only completion
+// or failure over SSE; step-by-step progress is tailed separately by the
+// panel via /api/discover/log/stream, which also covers watch-mode runs
+// with no attached browser tab.
 func (s *Server) handleDiscoverStream(w http.ResponseWriter, r *http.Request) {
 	projectID := r.URL.Query().Get("project_id")
 	if projectID == "" {
@@ -211,28 +392,12 @@ func (s *Server) handleDiscoverStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pw := &sseWriter{w: w, flusher: flusher}
-	d := discovery.New(projectID)
-	d.Progress = pw
-
-	topology, err := d.DiscoverAll()
+	topology, err := s.runDiscovery(projectID)
 	if err != nil {
 		fmt.Fprintf(w, "event: error\ndata: %v\n\n", err)
 		flusher.Flush()
 		return
 	}
-
-	if s.initxPath != "" {
-		rules, err := initx.ParseRules(s.initxPath)
-		if err == nil {
-			correlate.Correlate(topology, rules)
-		}
-	}
-
-	s.mu.Lock()
-	s.topology = topology
-	s.mu.Unlock()
-	s.saveCache(topology)
 
 	data, _ := json.Marshal(map[string]interface{}{
 		"project_id":    topology.ProjectID,
@@ -247,6 +412,159 @@ func (s *Server) handleDiscoverStream(w http.ResponseWriter, r *http.Request) {
 	})
 	fmt.Fprintf(w, "event: done\ndata: %s\n\n", data)
 	flusher.Flush()
+}
+
+// runDiscovery performs one discovery pass for projectID, applying initx
+// correlation and updating/caching the server's topology. It is shared by
+// the one-shot discover handlers and the watch-mode ticker.
+func (s *Server) runDiscovery(projectID string) (*discovery.Topology, error) {
+	d := discovery.New(projectID)
+	d.Progress = s.discoverLog.projectWriter(projectID)
+	topology, err := d.DiscoverAll()
+	if err != nil {
+		s.discoverLog.append(projectID, fmt.Sprintf("Error: %v", err))
+		return nil, err
+	}
+
+	if s.initxPath != "" {
+		rules, err := initx.ParseRules(s.initxPath)
+		if err == nil {
+			correlate.Correlate(topology, rules)
+			s.discoverLog.append(projectID, fmt.Sprintf("\nCorrelated %d instances with %d initx rules", len(topology.Instances), len(rules)))
+		}
+	}
+
+	s.discoverLog.append(projectID, fmt.Sprintf(
+		"\nSummary:\n  Load Balancers:   %d\n  Backend Services: %d\n  Instance Groups:  %d\n  VM Instances:     %d\n  Health Checks:    %d\n  Firewalls:        %d",
+		len(topology.LoadBalancers),
+		len(topology.BackendServices),
+		len(topology.InstanceGroups),
+		len(topology.Instances),
+		len(topology.HealthChecks),
+		len(topology.Firewalls),
+	))
+
+	s.mu.Lock()
+	s.topology = topology
+	s.mu.Unlock()
+	s.saveCache(topology)
+	s.addHistory(topology)
+
+	return topology, nil
+}
+
+type watchRequest struct {
+	ProjectID      string `json:"project_id"`
+	IntervalSecond int    `json:"interval_seconds"`
+}
+
+type watchStatusResponse struct {
+	Watching        bool   `json:"watching"`
+	ProjectID       string `json:"project_id,omitempty"`
+	IntervalSeconds int    `json:"interval_seconds,omitempty"`
+	NextRun         string `json:"next_run,omitempty"`
+	LastRun         string `json:"last_run,omitempty"`
+	RunCount        int    `json:"run_count"`
+	LastError       string `json:"last_error,omitempty"`
+}
+
+func (s *Server) handleWatchStart(w http.ResponseWriter, r *http.Request) {
+	var req watchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ProjectID == "" {
+		http.Error(w, `{"error":"project_id is required"}`, http.StatusBadRequest)
+		return
+	}
+	interval := time.Duration(req.IntervalSecond) * time.Second
+	if interval < 30*time.Second {
+		interval = 5 * time.Minute
+	}
+
+	if err := auth.Check(); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"gcp auth failed: %v"}`, err), http.StatusUnauthorized)
+		return
+	}
+
+	s.watchMu.Lock()
+	if s.watching {
+		close(s.watchStop)
+	}
+	stop := make(chan struct{})
+	s.watching = true
+	s.watchProject = req.ProjectID
+	s.watchInterval = interval
+	s.watchNextRun = time.Now().Add(interval)
+	s.watchLastRun = time.Time{}
+	s.watchRunCount = 0
+	s.watchLastErr = ""
+	s.watchStop = stop
+	s.watchMu.Unlock()
+
+	go s.watchLoop(req.ProjectID, interval, stop)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(s.watchStatus())
+}
+
+func (s *Server) watchLoop(projectID string, interval time.Duration, stop chan struct{}) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			s.discoverLog.append(projectID, fmt.Sprintf("\n=== Watch mode: scheduled discovery at %s ===", time.Now().Format(time.RFC3339)))
+			_, err := s.runDiscovery(projectID)
+			s.watchMu.Lock()
+			if err != nil {
+				s.watchLastErr = err.Error()
+			} else {
+				s.watchLastErr = ""
+				s.watchLastRun = time.Now()
+				s.watchRunCount++
+			}
+			s.watchNextRun = time.Now().Add(interval)
+			s.watchMu.Unlock()
+		case <-stop:
+			return
+		}
+	}
+}
+
+func (s *Server) handleWatchStop(w http.ResponseWriter, r *http.Request) {
+	s.watchMu.Lock()
+	if s.watching {
+		close(s.watchStop)
+		s.watching = false
+	}
+	s.watchMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(s.watchStatus())
+}
+
+func (s *Server) handleWatchStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(s.watchStatus())
+}
+
+func (s *Server) watchStatus() watchStatusResponse {
+	s.watchMu.Lock()
+	defer s.watchMu.Unlock()
+	if !s.watching {
+		return watchStatusResponse{Watching: false}
+	}
+	resp := watchStatusResponse{
+		Watching:        true,
+		ProjectID:       s.watchProject,
+		IntervalSeconds: int(s.watchInterval / time.Second),
+		NextRun:         s.watchNextRun.Format(time.RFC3339),
+		RunCount:        s.watchRunCount,
+		LastError:       s.watchLastErr,
+	}
+	if !s.watchLastRun.IsZero() {
+		resp.LastRun = s.watchLastRun.Format(time.RFC3339)
+	}
+	return resp
 }
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {

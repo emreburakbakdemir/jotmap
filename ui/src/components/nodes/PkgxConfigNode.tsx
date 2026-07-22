@@ -31,7 +31,7 @@ export function PkgxConfigNode({ data }: NodeProps) {
       <Handle type="target" position={Position.Top} />
       <Handle type="source" position={Position.Bottom} />
       <div style={{ fontWeight: 700, marginBottom: 4, color: INITX_NODE_COLORS.pkgxConfig, fontSize: 12 }}>
-        {'\u25C7'} {data.name as string}
+        {data.name as string}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 10, color: isDark ? '#94a3b8' : '#64748b' }}>
         {useCount > 0 && <span>{useCount} inc</span>}

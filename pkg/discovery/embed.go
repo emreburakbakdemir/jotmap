@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -9,6 +10,7 @@ import (
 // embedded types: LBs with full nested instance groups (with instances)
 // and health checks, plus backend services with lightweight group references.
 func embedResources(
+	progress io.Writer,
 	instances []Instance,
 	groups []InstanceGroup,
 	backendServices []BackendService,
@@ -51,7 +53,7 @@ func embedResources(
 			if inst, ok := instanceMap[key]; ok {
 				eg.Instances = append(eg.Instances, inst)
 			} else {
-				fmt.Printf("  Warning: instance %q in group %q not found\n", instName, ig.Name)
+				fmt.Fprintf(progress, "  Warning: instance %q in group %q not found\n", instName, ig.Name)
 			}
 		}
 		embeddedGroups = append(embeddedGroups, eg)
@@ -82,7 +84,7 @@ func embedResources(
 				found = groupByName[name]
 			}
 			if found == nil {
-				fmt.Printf("  Warning: backend group %q in service %q not found\n", be.Group, bs.Name)
+				fmt.Fprintf(progress, "  Warning: backend group %q in service %q not found\n", be.Group, bs.Name)
 				continue
 			}
 			ebs.Backends = append(ebs.Backends, EmbeddedBackendEntry{
@@ -93,7 +95,7 @@ func embedResources(
 			if hc, ok := healthCheckMap[hcName]; ok {
 				ebs.HealthChecks = append(ebs.HealthChecks, hc)
 			} else {
-				fmt.Printf("  Warning: health check %q in backend service %q not found\n", hcName, bs.Name)
+				fmt.Fprintf(progress, "  Warning: health check %q in backend service %q not found\n", hcName, bs.Name)
 			}
 		}
 		embeddedBS = append(embeddedBS, ebs)
@@ -122,7 +124,7 @@ func embedResources(
 			if ebs, ok := bsByName[bsName]; ok {
 				elb.BackendServices = append(elb.BackendServices, ebs)
 			} else {
-				fmt.Printf("  Warning: backend service %q in LB %q not found\n", bsName, lb.Name)
+				fmt.Fprintf(progress, "  Warning: backend service %q in LB %q not found\n", bsName, lb.Name)
 			}
 		}
 		embeddedLBs = append(embeddedLBs, elb)

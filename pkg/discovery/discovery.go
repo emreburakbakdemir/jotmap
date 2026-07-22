@@ -76,6 +76,7 @@ func (d *GCPDiscovery) DiscoverAll() (*Topology, error) {
 
 	fmt.Fprintf(d.Progress, "\nEmbedding inline resources...\n")
 	embeddedBS, embeddedLBs, embeddedGroups := embedResources(
+		d.Progress,
 		instances,
 		d.raw.InstanceGroups,
 		d.raw.BackendServices,

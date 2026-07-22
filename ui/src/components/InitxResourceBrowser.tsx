@@ -38,9 +38,9 @@ function isSelected(selected: SelectedResource | null, type: string, name: strin
 
 // --- Shared row component ---
 function Row({
-  icon, name, color, indent, selected: sel, onClick, badge, chips, t,
+  name, color, indent, selected: sel, onClick, badge, chips, t,
 }: {
-  icon: string; name: string; color: string; indent: number;
+  name: string; color: string; indent: number;
   selected: boolean; onClick: () => void;
   badge?: { text: string; color: string } | null;
   chips?: string[];
@@ -62,7 +62,6 @@ function Row({
         transition: 'background 0.15s, border-color 0.15s',
       }}
     >
-      <span style={{ color, fontSize: 11, width: 12, flexShrink: 0 }}>{icon}</span>
       <span style={{
         fontFamily: 'monospace', fontSize: 12, fontWeight: 600,
         color: t.textSecond, minWidth: 0, overflow: 'hidden',
@@ -95,9 +94,9 @@ function Row({
 
 // --- Section header ---
 function SectionHeader({
-  icon, label, color, count, total, collapsed, onToggle, t,
+  label, color, count, total, collapsed, onToggle, t,
 }: {
-  icon: string; label: string; color: string;
+  label: string; color: string;
   count: number; total: number; collapsed: boolean;
   onToggle: () => void;
   t: typeof THEME.light | typeof THEME.dark;
@@ -112,7 +111,6 @@ function SectionHeader({
         position: 'sticky', top: 0, zIndex: 2, userSelect: 'none',
       }}
     >
-      <span style={{ color, fontSize: 13 }}>{icon}</span>
       <span style={{ fontWeight: 700, fontSize: 12, color: t.textPrimary, flex: 1 }}>{label}</span>
       <span style={{
         fontSize: 11, color, background: `${color}15`,
@@ -245,7 +243,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
       {/* -- 1. INITX RULES (nested tree) -- */}
       {visibleTypes.initxRule && <>
         <SectionHeader
-          icon="◈" label="Initx Rules" color={INITX_NODE_COLORS.initxRule}
+          label="Initx Rules" color={INITX_NODE_COLORS.initxRule}
           count={visibleRules.length} total={topology.initx_rules.length}
           collapsed={!!collapsed['ir']} onToggle={() => toggleSection('ir')} t={t}
         />
@@ -273,7 +271,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                         <span style={{ width: 25, flexShrink: 0 }} />
                       )}
                       <div style={{ flex: 1 }}>
-                        <Row icon="◈" name={rule.pattern} color={INITX_NODE_COLORS.initxRule}
+                        <Row name={rule.pattern} color={INITX_NODE_COLORS.initxRule}
                           indent={0} selected={isSelected(selected, 'initxRule', rule.pattern)}
                           onClick={sel('initxRule', rule as any, ruleId)}
                           chips={chips} t={t} />
@@ -284,7 +282,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                       <div style={{ borderLeft: `2px solid ${INITX_NODE_COLORS.initxRule}20`, marginLeft: 24 }}>
                         {/* Supervisors */}
                         {visibleTypes.initxSupervisor && rule.supervisor?.map(sv => (
-                          <Row key={sv.name} icon="▸" name={sv.name}
+                          <Row key={sv.name} name={sv.name}
                             color={sv.remove ? '#ef4444' : INITX_NODE_COLORS.initxSupervisor}
                             indent={1}
                             selected={isSelected(selected, 'initxSupervisor', sv.name)}
@@ -326,7 +324,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                                   <span style={{ width: 25, flexShrink: 0 }} />
                                 )}
                                 <div style={{ flex: 1 }}>
-                                  <Row icon="◇" name={pc.name} color={INITX_NODE_COLORS.pkgxConfig}
+                                  <Row name={pc.name} color={INITX_NODE_COLORS.pkgxConfig}
                                     indent={1}
                                     selected={isSelected(selected, 'pkgxConfig', pc.name)}
                                     onClick={sel('pkgxConfig', pc as any, pcId)}
@@ -338,7 +336,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                                 <div style={{ borderLeft: `2px solid ${INITX_NODE_COLORS.pkgxConfig}20`, marginLeft: 44 }}>
                                   {/* Includes */}
                                   {visibleTypes.initxInclude && pc.use?.map(inc => (
-                                    <Row key={inc.name} icon="↗" name={inc.name}
+                                    <Row key={inc.name} name={inc.name}
                                       color={INITX_NODE_COLORS.initxInclude} indent={0}
                                       selected={isSelected(selected, 'initxInclude', inc.name)}
                                       onClick={sel('initxInclude', inc as any, `inc-${inc.name}`)}
@@ -347,7 +345,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                                   ))}
                                   {/* Mods */}
                                   {visibleTypes.initxMod && pc.mods?.map(mod => (
-                                    <Row key={mod.name} icon="⬡" name={mod.name}
+                                    <Row key={mod.name} name={mod.name}
                                       color={INITX_NODE_COLORS.initxMod} indent={0}
                                       selected={isSelected(selected, 'initxMod', mod.name)}
                                       onClick={sel('initxMod', mod as any, `mod-${mod.name}`)}
@@ -372,7 +370,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
       {/* -- 2. SUPERVISORS (flat) -- */}
       {visibleTypes.initxSupervisor && <>
         <SectionHeader
-          icon="▸" label="Supervisors" color={INITX_NODE_COLORS.initxSupervisor}
+          label="Supervisors" color={INITX_NODE_COLORS.initxSupervisor}
           count={visibleSupervisors.length} total={allSupervisors.length}
           collapsed={!!collapsed['sv']} onToggle={() => toggleSection('sv')} t={t}
         />
@@ -380,7 +378,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
           <div>
             {visibleSupervisors.length === 0 ? noMatch
               : visibleSupervisors.map(({ sv }) => (
-                <Row key={`${sv.hostPattern}-${sv.name}`} icon="▸" name={sv.name}
+                <Row key={`${sv.hostPattern}-${sv.name}`} name={sv.name}
                   color={sv.remove ? '#ef4444' : INITX_NODE_COLORS.initxSupervisor}
                   indent={0}
                   selected={isSelected(selected, 'initxSupervisor', sv.name)}
@@ -398,7 +396,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
       {/* -- 3. PKGX CONFIGS (flat) -- */}
       {visibleTypes.pkgxConfig && <>
         <SectionHeader
-          icon="◇" label="Pkgx Configs" color={INITX_NODE_COLORS.pkgxConfig}
+          label="Pkgx Configs" color={INITX_NODE_COLORS.pkgxConfig}
           count={visiblePkgxConfigs.length} total={topology.pkgx_configs.length}
           collapsed={!!collapsed['pkgx']} onToggle={() => toggleSection('pkgx')} t={t}
         />
@@ -414,7 +412,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                 if (pc.paths?.length) chips.push(`${pc.paths.length} path`);
                 if (pc.users?.length) chips.push(`${pc.users.length} user`);
                 return (
-                  <Row key={pc.name} icon="◇" name={pc.name}
+                  <Row key={pc.name} name={pc.name}
                     color={INITX_NODE_COLORS.pkgxConfig} indent={0}
                     selected={isSelected(selected, 'pkgxConfig', pc.name)}
                     onClick={() => onSelect(isSelected(selected, 'pkgxConfig', pc.name) ? null : { type: 'pkgxConfig', data: pc as any })}
@@ -428,7 +426,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
       {/* -- 4. INCLUDES (flat) -- */}
       {visibleTypes.initxInclude && <>
         <SectionHeader
-          icon="↗" label="Includes" color={INITX_NODE_COLORS.initxInclude}
+          label="Includes" color={INITX_NODE_COLORS.initxInclude}
           count={visibleIncludes.length} total={topology.includes.length}
           collapsed={!!collapsed['inc']} onToggle={() => toggleSection('inc')} t={t}
         />
@@ -436,7 +434,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
           <div>
             {visibleIncludes.length === 0 ? noMatch
               : visibleIncludes.map(inc => (
-                <Row key={inc.name} icon="↗" name={inc.name}
+                <Row key={inc.name} name={inc.name}
                   color={INITX_NODE_COLORS.initxInclude} indent={0}
                   selected={isSelected(selected, 'initxInclude', inc.name)}
                   onClick={() => onSelect(isSelected(selected, 'initxInclude', inc.name) ? null : { type: 'initxInclude', data: inc as any })}
@@ -450,7 +448,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
       {/* -- 5. MODS (flat) -- */}
       {visibleTypes.initxMod && <>
         <SectionHeader
-          icon="⬡" label="Mods" color={INITX_NODE_COLORS.initxMod}
+          label="Mods" color={INITX_NODE_COLORS.initxMod}
           count={visibleMods.length} total={allMods.length}
           collapsed={!!collapsed['mod']} onToggle={() => toggleSection('mod')} t={t}
         />
@@ -458,7 +456,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
           <div>
             {visibleMods.length === 0 ? noMatch
               : visibleMods.map(mod => (
-                <Row key={mod.name} icon="⬡" name={mod.name}
+                <Row key={mod.name} name={mod.name}
                   color={INITX_NODE_COLORS.initxMod} indent={0}
                   selected={isSelected(selected, 'initxMod', mod.name)}
                   onClick={() => onSelect(isSelected(selected, 'initxMod', mod.name) ? null : { type: 'initxMod', data: mod as any })}

@@ -2,8 +2,16 @@ import type { Topology } from '../types/topology';
 import type { InitxTopology } from '../types/initx';
 import type { DataSource } from '../App';
 import type { InitxVisibleTypes } from '../hooks/useInitxFilters';
+import type { UseTopologyHistoryResult } from '../hooks/useTopologyHistory';
 import { NODE_COLORS, STATUS_COLORS, INITX_NODE_COLORS, THEME } from '../utils/constants';
 import { useTheme } from '../utils/theme';
+
+function formatHistoryTimestamp(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    month: 'short', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  });
+}
 
 const AVAILABLE_PROJECTS = ['jotform-rds'];
 
@@ -37,23 +45,24 @@ interface Props {
   onVisibleStatusesChange:      (statuses: VisibleStatuses) => void;
   initxVisibleTypes:            InitxVisibleTypes;
   onInitxVisibleTypesChange:    (types: InitxVisibleTypes) => void;
+  history:                      UseTopologyHistoryResult;
 }
 
-const TYPE_FILTER_ITEMS: { key: keyof VisibleTypes; label: string; icon: string; color: string }[] = [
-  { key: 'firewall',       label: 'Firewalls',        icon: '■', color: NODE_COLORS.firewall },
-  { key: 'lb',             label: 'Load Balancers',   icon: '⬡', color: NODE_COLORS.lb },
-  { key: 'backendService', label: 'Backend Services', icon: '◆', color: NODE_COLORS.backendService },
-  { key: 'instanceGroup',  label: 'Instance Groups',  icon: '▣', color: NODE_COLORS.instanceGroup },
-  { key: 'instance',       label: 'Instances',        icon: '●', color: '#64748b' },
-  { key: 'healthCheck',    label: 'Health Checks',    icon: '♥', color: NODE_COLORS.healthCheck },
+const TYPE_FILTER_ITEMS: { key: keyof VisibleTypes; label: string; color: string }[] = [
+  { key: 'firewall',       label: 'Firewalls',        color: NODE_COLORS.firewall },
+  { key: 'lb',             label: 'Load Balancers',   color: NODE_COLORS.lb },
+  { key: 'backendService', label: 'Backend Services', color: NODE_COLORS.backendService },
+  { key: 'instanceGroup',  label: 'Instance Groups',  color: NODE_COLORS.instanceGroup },
+  { key: 'instance',       label: 'Instances',        color: '#64748b' },
+  { key: 'healthCheck',    label: 'Health Checks',    color: NODE_COLORS.healthCheck },
 ];
 
-const INITX_TYPE_FILTER_ITEMS: { key: keyof InitxVisibleTypes; label: string; icon: string; color: string }[] = [
-  { key: 'initxRule',       label: 'Initx Rules',  icon: '◈', color: INITX_NODE_COLORS.initxRule },
-  { key: 'initxSupervisor', label: 'Supervisors',  icon: '▸', color: INITX_NODE_COLORS.initxSupervisor },
-  { key: 'pkgxConfig',      label: 'Pkgx Configs', icon: '◇', color: INITX_NODE_COLORS.pkgxConfig },
-  { key: 'initxInclude',    label: 'Includes',     icon: '↗', color: INITX_NODE_COLORS.initxInclude },
-  { key: 'initxMod',        label: 'Mods',         icon: '⬡', color: INITX_NODE_COLORS.initxMod },
+const INITX_TYPE_FILTER_ITEMS: { key: keyof InitxVisibleTypes; label: string; color: string }[] = [
+  { key: 'initxRule',       label: 'Initx Rules',  color: INITX_NODE_COLORS.initxRule },
+  { key: 'initxSupervisor', label: 'Supervisors',  color: INITX_NODE_COLORS.initxSupervisor },
+  { key: 'pkgxConfig',      label: 'Pkgx Configs', color: INITX_NODE_COLORS.pkgxConfig },
+  { key: 'initxInclude',    label: 'Includes',     color: INITX_NODE_COLORS.initxInclude },
+  { key: 'initxMod',        label: 'Mods',         color: INITX_NODE_COLORS.initxMod },
 ];
 
 const STATUS_FILTER_ITEMS: { key: keyof VisibleStatuses; label: string; color: string }[] = [
@@ -77,6 +86,7 @@ export function Sidebar({
   onVisibleStatusesChange,
   initxVisibleTypes,
   onInitxVisibleTypesChange,
+  history,
 }: Props) {
   const { isDark, toggleDark } = useTheme();
   const t = isDark ? THEME.dark : THEME.light;
@@ -176,6 +186,53 @@ export function Sidebar({
         </div>
       )}
 
+      {/* GCP: Discovery History */}
+      {isGcp && (
+        <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
+          <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+            Discovery History
+          </div>
+          <select
+            value={history.selectedId ?? 'latest'}
+            onChange={e => history.selectEntry(e.target.value === 'latest' ? null : e.target.value)}
+            style={{
+              width: '100%',
+              padding: '6px 8px',
+              fontSize: 12,
+              fontFamily: 'monospace',
+              border: `1px solid ${t.border}`,
+              borderRadius: 4,
+              background: t.inputBg,
+              color: t.inputText,
+              cursor: 'pointer',
+            }}
+          >
+            <option value="latest">Latest (live)</option>
+            {history.isPinnedEvicted && history.selectedId && (
+              <option value={history.selectedId}>{formatHistoryTimestamp(topology?.discovered_at ?? '')} (no longer retained)</option>
+            )}
+            {history.entries.map(e => (
+              <option key={e.id} value={e.id}>{formatHistoryTimestamp(e.discovered_at)}</option>
+            ))}
+          </select>
+          {history.pinnedLoading && (
+            <div style={{ fontSize: 10, color: t.textMuted, marginTop: 4 }}>Loading...</div>
+          )}
+          {history.pinnedError && (
+            <div style={{ fontSize: 10, color: '#ef4444', marginTop: 4 }}>{history.pinnedError}</div>
+          )}
+          {history.isPinnedEvicted && (
+            <div style={{
+              fontSize: 10, color: '#f59e0b', marginTop: 6,
+              background: '#f59e0b15', border: '1px solid #f59e0b40',
+              borderRadius: 4, padding: '5px 8px', lineHeight: 1.4,
+            }}>
+              Viewing a discovery no longer kept in history — switching to another entry will lose it for good.
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Search */}
       <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
         <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
@@ -209,7 +266,7 @@ export function Sidebar({
           <div style={{ color: t.textMuted, fontSize: 11, marginBottom: 8 }}>
             Discovered {new Date(topology.discovered_at).toLocaleString(undefined, {
               year: 'numeric', month: 'short', day: 'numeric',
-              hour: '2-digit', minute: '2-digit',
+              hour: '2-digit', minute: '2-digit', hour12: false,
             })}
           </div>
         )}
@@ -316,8 +373,7 @@ export function Sidebar({
                 onChange={() => onVisibleTypesChange({ ...visibleTypes, [item.key]: !visibleTypes[item.key] })}
                 style={{ accentColor: item.color }}
               />
-              <span style={{ color: item.color, fontSize: 13 }}>{item.icon}</span>
-              <span>{item.label}</span>
+              <span style={{ color: visibleTypes[item.key] ? item.color : t.textMuted }}>{item.label}</span>
             </label>
           ))
         ) : (
@@ -336,8 +392,7 @@ export function Sidebar({
                 onChange={() => onInitxVisibleTypesChange({ ...initxVisibleTypes, [item.key]: !initxVisibleTypes[item.key] })}
                 style={{ accentColor: item.color }}
               />
-              <span style={{ color: item.color, fontSize: 13 }}>{item.icon}</span>
-              <span>{item.label}</span>
+              <span style={{ color: initxVisibleTypes[item.key] ? item.color : t.textMuted }}>{item.label}</span>
             </label>
           ))
         )}

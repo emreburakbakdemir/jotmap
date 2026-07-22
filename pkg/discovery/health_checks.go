@@ -44,10 +44,10 @@ func (d *GCPDiscovery) DiscoverHealthChecks(ctx context.Context) ([]HealthCheck,
 			hcData := parseHealthCheck(hc, hcType, region)
 			results = append(results, hcData)
 			if hcType == "global" {
-				fmt.Printf("  Found global health check: %s (%s:%s)\n",
+				fmt.Fprintf(d.Progress, "  Found global health check: %s (%s:%s)\n",
 					hcData.Name, ptrStr(hcData.Protocol), ptrInt32(hcData.Port))
 			} else {
-				fmt.Printf("  Found regional health check: %s (%s:%s, region: %s)\n",
+				fmt.Fprintf(d.Progress, "  Found regional health check: %s (%s:%s, region: %s)\n",
 					hcData.Name, ptrStr(hcData.Protocol), ptrInt32(hcData.Port), region)
 			}
 		}

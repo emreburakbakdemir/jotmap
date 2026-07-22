@@ -24,7 +24,7 @@ export function InitxIncludeNode({ data }: NodeProps) {
     }}>
       <Handle type="target" position={Position.Top} />
       <div style={{ fontWeight: 700, marginBottom: 2, color: INITX_NODE_COLORS.initxInclude, fontSize: 11 }}>
-        {'\u2197'} {data.name as string}
+        {data.name as string}
       </div>
       {source && (
         <div style={{

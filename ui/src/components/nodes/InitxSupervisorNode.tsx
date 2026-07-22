@@ -26,7 +26,7 @@ export function InitxSupervisorNode({ data }: NodeProps) {
       <Handle type="target" position={Position.Top} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <span style={{ fontWeight: 700, fontSize: 11, color: borderColor }}>
-          {'\u25B8'} {data.name as string}
+          {data.name as string}
         </span>
         {remove && (
           <span style={{

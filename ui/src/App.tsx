@@ -14,6 +14,9 @@ import { DiscoverPanel } from './components/DiscoverPanel';
 import { LoadingSpinner, ErrorCard } from './components/StatusScreens';
 import { THEME } from './utils/constants';
 import { useTheme } from './utils/theme';
+import { useWatch } from './hooks/useWatch';
+import { useTopologyHistory } from './hooks/useTopologyHistory';
+import { useDiscoverLog } from './hooks/useDiscoverLog';
 
 export type DataSource = 'gcp' | 'initx';
 
@@ -26,11 +29,26 @@ export default function App() {
   const [selected, setSelected] = useState<SelectedResource | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [showDiscoverPanel, setShowDiscoverPanel] = useState(false);
+  const [discoverProjectId, setDiscoverProjectId] = useState('');
 
   const { topology: gcpTopology, loading: gcpLoading, error: gcpError, refresh: refreshTopology } = useTopology(selectedProject);
   const { topology: initxTopology, loading: initxLoading, error: initxError } = useInitxTopology();
   const gcpFilters = useFilters();
   const initxFilters = useInitxFilters();
+  const watch = useWatch(refreshTopology);
+  const history = useTopologyHistory(selectedProject, gcpTopology);
+
+  // Tailed at the App level (not inside DiscoverPanel) so console output
+  // survives the panel being closed and reopened.
+  const consoleProjectId = watch.status?.watching ? (watch.status.project_id ?? null) : (discoverProjectId || null);
+  const consoleLines = useDiscoverLog(consoleProjectId);
+
+  // Keep showing whatever was already loaded until the newly selected
+  // history entry actually finishes loading — history.pinnedTopology only
+  // updates once its fetch resolves (see useTopologyHistory), so falling
+  // back to gcpTopology here just covers the brief window before the very
+  // first history selection has ever resolved.
+  const displayedGcpTopology = history.pinnedTopology ?? gcpTopology;
 
   function handleProjectChange(project: string) {
     setSelectedProject(project);
@@ -46,8 +64,8 @@ export default function App() {
   }
 
   function handleDiscovered() {
-    setShowDiscoverPanel(false);
     refreshTopology();
+    history.selectEntry(null);
   }
 
   const loading = dataSource === 'gcp' ? gcpLoading : initxLoading;
@@ -56,7 +74,7 @@ export default function App() {
   if (loading) return <LoadingSpinner />;
   if (error)   return <ErrorCard message={error} onRetry={refreshTopology} />;
 
-  const noGcpData = dataSource === 'gcp' && !gcpTopology?.load_balancers.length;
+  const noGcpData = dataSource === 'gcp' && !displayedGcpTopology?.load_balancers.length;
   const noInitxData = dataSource === 'initx' && !initxTopology?.initx_rules.length;
 
   return (
@@ -64,7 +82,7 @@ export default function App() {
       <Sidebar
         dataSource={dataSource}
         onDataSourceChange={handleDataSourceChange}
-        topology={gcpTopology}
+        topology={displayedGcpTopology}
         initxTopology={initxTopology}
         selectedProject={selectedProject}
         onProjectChange={handleProjectChange}
@@ -76,6 +94,7 @@ export default function App() {
         onVisibleStatusesChange={gcpFilters.setVisibleStatuses}
         initxVisibleTypes={initxFilters.visibleTypes}
         onInitxVisibleTypesChange={initxFilters.setVisibleTypes}
+        history={history}
       />
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
@@ -83,6 +102,8 @@ export default function App() {
           activeTab={viewMode}
           onTabChange={setViewMode}
           onDiscover={() => setShowDiscoverPanel(true)}
+          watching={watch.status?.watching ?? false}
+          justDiscovered={watch.justDiscovered}
         />
 
         <div style={{ flex: 1, overflow: 'hidden' }}>
@@ -127,7 +148,7 @@ export default function App() {
           ) : dataSource === 'gcp' ? (
             viewMode === 'list' ? (
               <ResourceBrowser
-                topology={gcpTopology!}
+                topology={displayedGcpTopology!}
                 search={gcpFilters.search}
                 visibleTypes={gcpFilters.visibleTypes}
                 visibleStatuses={gcpFilters.visibleStatuses}
@@ -136,7 +157,7 @@ export default function App() {
               />
             ) : (
               <GraphView
-                topology={gcpTopology!}
+                topology={displayedGcpTopology!}
                 search={gcpFilters.search}
                 visibleTypes={gcpFilters.visibleTypes}
                 visibleStatuses={gcpFilters.visibleStatuses}
@@ -177,6 +198,11 @@ export default function App() {
         <DiscoverPanel
           onDiscovered={handleDiscovered}
           onClose={() => setShowDiscoverPanel(false)}
+          watch={watch}
+          projectId={discoverProjectId}
+          onProjectIdChange={setDiscoverProjectId}
+          consoleLines={consoleLines}
+          consoleProjectId={consoleProjectId}
         />
       )}
     </div>

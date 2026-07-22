@@ -23,7 +23,7 @@ export function InitxModNode({ data }: NodeProps) {
     }}>
       <Handle type="target" position={Position.Top} />
       <div style={{ fontWeight: 700, fontSize: 11, color: INITX_NODE_COLORS.initxMod }}>
-        {'\u2B21'} {data.name as string}
+        {data.name as string}
       </div>
       <div style={{ fontSize: 10, color: isDark ? '#94a3b8' : '#64748b' }}>
         v{data.version as string}
