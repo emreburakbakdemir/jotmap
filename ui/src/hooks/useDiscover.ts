@@ -14,37 +14,26 @@ interface DiscoverSummary {
 
 interface UseDiscoverResult {
     discovering: boolean;
-    progress: string[];
     summary: DiscoverSummary | null;
     error: string | null;
     discover: (projectId: string) => void;
-    clearProgress: () => void;
 }
 
 export function useDiscover(onDone: () => void): UseDiscoverResult {
     const [discovering, setDiscovering] = useState(false);
-    const [progress, setProgress]       = useState<string[]>([]);
     const [summary, setSummary]         = useState<DiscoverSummary | null>(null);
     const [error, setError]             = useState<string | null>(null);
     const esRef = useRef<EventSource | null>(null);
-
-    const clearProgress = useCallback(() => setProgress([]), []);
 
     const discover = useCallback((projectId: string) => {
         if (esRef.current) esRef.current.close();
 
         setDiscovering(true);
-        setProgress([]);
         setSummary(null);
         setError(null);
 
         const es = new EventSource(`/api/discover/stream?project_id=${encodeURIComponent(projectId)}`);
         esRef.current = es;
-
-        es.addEventListener('message', e => {
-            const line = (e.data as string).trim();
-            if (line) setProgress(prev => [...prev, line]);
-        });
 
         es.addEventListener('done', e => {
             es.close();
@@ -63,5 +52,5 @@ export function useDiscover(onDone: () => void): UseDiscoverResult {
         });
     }, [onDone]);
 
-    return { discovering, progress, summary, error, discover, clearProgress };
+    return { discovering, summary, error, discover };
 }

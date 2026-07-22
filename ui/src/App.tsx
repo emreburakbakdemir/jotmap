@@ -16,6 +16,7 @@ import { THEME } from './utils/constants';
 import { useTheme } from './utils/theme';
 import { useWatch } from './hooks/useWatch';
 import { useTopologyHistory } from './hooks/useTopologyHistory';
+import { useDiscoverLog } from './hooks/useDiscoverLog';
 
 export type DataSource = 'gcp' | 'initx';
 
@@ -28,6 +29,7 @@ export default function App() {
   const [selected, setSelected] = useState<SelectedResource | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [showDiscoverPanel, setShowDiscoverPanel] = useState(false);
+  const [discoverProjectId, setDiscoverProjectId] = useState('');
 
   const { topology: gcpTopology, loading: gcpLoading, error: gcpError, refresh: refreshTopology } = useTopology(selectedProject);
   const { topology: initxTopology, loading: initxLoading, error: initxError } = useInitxTopology();
@@ -35,6 +37,11 @@ export default function App() {
   const initxFilters = useInitxFilters();
   const watch = useWatch(refreshTopology);
   const history = useTopologyHistory(selectedProject, gcpTopology);
+
+  // Tailed at the App level (not inside DiscoverPanel) so console output
+  // survives the panel being closed and reopened.
+  const consoleProjectId = watch.status?.watching ? (watch.status.project_id ?? null) : (discoverProjectId || null);
+  const consoleLines = useDiscoverLog(consoleProjectId);
 
   const displayedGcpTopology = history.selectedId ? history.pinnedTopology : gcpTopology;
 
@@ -52,7 +59,6 @@ export default function App() {
   }
 
   function handleDiscovered() {
-    setShowDiscoverPanel(false);
     refreshTopology();
     history.selectEntry(null);
   }
@@ -188,6 +194,10 @@ export default function App() {
           onDiscovered={handleDiscovered}
           onClose={() => setShowDiscoverPanel(false)}
           watch={watch}
+          projectId={discoverProjectId}
+          onProjectIdChange={setDiscoverProjectId}
+          consoleLines={consoleLines}
+          consoleProjectId={consoleProjectId}
         />
       )}
     </div>

@@ -44,10 +44,11 @@ type historySummary struct {
 }
 
 type Server struct {
-	mu        sync.RWMutex
-	topology  *discovery.Topology
-	initxPath string // optional path to initx.yml for correlation
-	uiFS      fs.FS  // embedded or live UI file system
+	mu          sync.RWMutex
+	topology    *discovery.Topology
+	initxPath   string // optional path to initx.yml for correlation
+	uiFS        fs.FS  // embedded or live UI file system
+	discoverLog *discoverLog
 
 	historyMu sync.Mutex
 	history   map[string][]historyEntry // projectID -> entries, oldest first, capped at maxHistoryPerProject
@@ -64,7 +65,12 @@ type Server struct {
 }
 
 func New(initxPath string, uiFS fs.FS) *Server {
-	s := &Server{initxPath: initxPath, uiFS: uiFS, history: make(map[string][]historyEntry)}
+	s := &Server{
+		initxPath:   initxPath,
+		uiFS:        uiFS,
+		history:     make(map[string][]historyEntry),
+		discoverLog: newDiscoverLog(),
+	}
 	s.loadLatestCache()
 	s.loadHistoryFromDisk()
 	return s
@@ -240,6 +246,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/revoke", s.handleAuthRevoke)
 	mux.HandleFunc("POST /api/discover", s.handleDiscover)
 	mux.HandleFunc("GET /api/discover/stream", s.handleDiscoverStream)
+	mux.HandleFunc("GET /api/discover/log/stream", s.handleDiscoverLogStream)
 	mux.HandleFunc("GET /api/topology", s.handleTopology)
 	mux.HandleFunc("GET /api/topology/history", s.handleTopologyHistoryList)
 	mux.HandleFunc("GET /api/topology/history/{id}", s.handleTopologyHistoryGet)
@@ -359,6 +366,10 @@ func (s *Server) handleTopologyHistoryGet(w http.ResponseWriter, r *http.Request
 	json.NewEncoder(w).Encode(topology)
 }
 
+// handleDiscoverStream runs one discovery pass and reports only completion
+// or failure over SSE; step-by-step progress is tailed separately by the
+// panel via /api/discover/log/stream, which also covers watch-mode runs
+// with no attached browser tab.
 func (s *Server) handleDiscoverStream(w http.ResponseWriter, r *http.Request) {
 	projectID := r.URL.Query().Get("project_id")
 	if projectID == "" {
@@ -381,29 +392,12 @@ func (s *Server) handleDiscoverStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pw := &sseWriter{w: w, flusher: flusher}
-	d := discovery.New(projectID)
-	d.Progress = pw
-
-	topology, err := d.DiscoverAll()
+	topology, err := s.runDiscovery(projectID)
 	if err != nil {
 		fmt.Fprintf(w, "event: error\ndata: %v\n\n", err)
 		flusher.Flush()
 		return
 	}
-
-	if s.initxPath != "" {
-		rules, err := initx.ParseRules(s.initxPath)
-		if err == nil {
-			correlate.Correlate(topology, rules)
-		}
-	}
-
-	s.mu.Lock()
-	s.topology = topology
-	s.mu.Unlock()
-	s.saveCache(topology)
-	s.addHistory(topology)
 
 	data, _ := json.Marshal(map[string]interface{}{
 		"project_id":    topology.ProjectID,
@@ -425,8 +419,10 @@ func (s *Server) handleDiscoverStream(w http.ResponseWriter, r *http.Request) {
 // the one-shot discover handlers and the watch-mode ticker.
 func (s *Server) runDiscovery(projectID string) (*discovery.Topology, error) {
 	d := discovery.New(projectID)
+	d.Progress = s.discoverLog.projectWriter(projectID)
 	topology, err := d.DiscoverAll()
 	if err != nil {
+		s.discoverLog.append(projectID, fmt.Sprintf("Error: %v", err))
 		return nil, err
 	}
 
@@ -434,8 +430,19 @@ func (s *Server) runDiscovery(projectID string) (*discovery.Topology, error) {
 		rules, err := initx.ParseRules(s.initxPath)
 		if err == nil {
 			correlate.Correlate(topology, rules)
+			s.discoverLog.append(projectID, fmt.Sprintf("\nCorrelated %d instances with %d initx rules", len(topology.Instances), len(rules)))
 		}
 	}
+
+	s.discoverLog.append(projectID, fmt.Sprintf(
+		"\nSummary:\n  Load Balancers:   %d\n  Backend Services: %d\n  Instance Groups:  %d\n  VM Instances:     %d\n  Health Checks:    %d\n  Firewalls:        %d",
+		len(topology.LoadBalancers),
+		len(topology.BackendServices),
+		len(topology.InstanceGroups),
+		len(topology.Instances),
+		len(topology.HealthChecks),
+		len(topology.Firewalls),
+	))
 
 	s.mu.Lock()
 	s.topology = topology
@@ -505,6 +512,7 @@ func (s *Server) watchLoop(projectID string, interval time.Duration, stop chan s
 	for {
 		select {
 		case <-ticker.C:
+			s.discoverLog.append(projectID, fmt.Sprintf("\n=== Watch mode: scheduled discovery at %s ===", time.Now().Format(time.RFC3339)))
 			_, err := s.runDiscovery(projectID)
 			s.watchMu.Lock()
 			if err != nil {
