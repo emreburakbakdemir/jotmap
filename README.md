@@ -46,7 +46,7 @@ This installs UI dependencies, builds the React app, builds the Go binary (embed
 ./run.sh --port 9090
 
 # With initx hostname correlation
-./run.sh --correlate ./test/initx.yml
+./run.sh --correlate /path/to/initx.yml
 ```
 
 Open `http://localhost:8080`:
@@ -60,7 +60,7 @@ You can also run the binary directly once built:
 
 ```bash
 go build -o jotmap .
-./jotmap server --port 8080 --correlate ./test/initx.yml
+./jotmap server --port 8080 --correlate /path/to/initx.yml
 ```
 
 ### Web Server API
@@ -121,7 +121,7 @@ Or set `GOOGLE_APPLICATION_CREDENTIALS` to a service account key file.
 ### 4. Parse initx configs (standalone)
 
 ```bash
-./jotmap initx --config ./test/initx.yml --apps ./test --includes ./test
+./jotmap initx --config /path/to/initx.yml --apps /path/to/apps --includes /path/to/includes
 ```
 
 ### 5. Start the UI in dev mode
