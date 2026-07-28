@@ -46,9 +46,13 @@ type historySummary struct {
 type Server struct {
 	mu          sync.RWMutex
 	topology    *discovery.Topology
-	initxPath   string // optional path to initx.yml for correlation
-	uiFS        fs.FS  // embedded or live UI file system
+	uiFS        fs.FS // embedded or live UI file system
 	discoverLog *discoverLog
+
+	initxMu          sync.RWMutex
+	initxPath        string // path to initx.yml for correlation and topology discovery
+	initxAppsDir     string // directory containing registry/app config files
+	initxIncludesDir string // directory containing git://apps/ include files
 
 	historyMu sync.Mutex
 	history   map[string][]historyEntry // projectID -> entries, oldest first, capped at maxHistoryPerProject
@@ -66,14 +70,24 @@ type Server struct {
 
 func New(initxPath string, uiFS fs.FS) *Server {
 	s := &Server{
-		initxPath:   initxPath,
-		uiFS:        uiFS,
-		history:     make(map[string][]historyEntry),
-		discoverLog: newDiscoverLog(),
+		initxPath:        initxPath,
+		initxAppsDir:     ".",
+		initxIncludesDir: ".",
+		uiFS:             uiFS,
+		history:          make(map[string][]historyEntry),
+		discoverLog:      newDiscoverLog(),
 	}
 	s.loadLatestCache()
 	s.loadHistoryFromDisk()
 	return s
+}
+
+// initxConfig returns the currently configured initx.yml path and resolver
+// directories, safe for concurrent use.
+func (s *Server) initxConfig() (path, appsDir, includesDir string) {
+	s.initxMu.RLock()
+	defer s.initxMu.RUnlock()
+	return s.initxPath, s.initxAppsDir, s.initxIncludesDir
 }
 
 // loadLatestCache looks in dataDir for the most recently modified
@@ -248,6 +262,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/discover/stream", s.handleDiscoverStream)
 	mux.HandleFunc("GET /api/discover/log/stream", s.handleDiscoverLogStream)
 	mux.HandleFunc("GET /api/topology", s.handleTopology)
+	mux.HandleFunc("GET /api/initx/status", s.handleInitxStatus)
+	mux.HandleFunc("POST /api/initx/configure", s.handleInitxConfigure)
+	mux.HandleFunc("GET /api/initx/topology", s.handleInitxTopology)
 	mux.HandleFunc("GET /api/topology/history", s.handleTopologyHistoryList)
 	mux.HandleFunc("GET /api/topology/history/{id}", s.handleTopologyHistoryGet)
 	mux.HandleFunc("POST /api/watch/start", s.handleWatchStart)
@@ -366,6 +383,89 @@ func (s *Server) handleTopologyHistoryGet(w http.ResponseWriter, r *http.Request
 	json.NewEncoder(w).Encode(topology)
 }
 
+type initxStatusResponse struct {
+	Configured  bool   `json:"configured"`
+	Path        string `json:"path,omitempty"`
+	AppsDir     string `json:"apps_dir,omitempty"`
+	IncludesDir string `json:"includes_dir,omitempty"`
+}
+
+func (s *Server) handleInitxStatus(w http.ResponseWriter, r *http.Request) {
+	path, appsDir, includesDir := s.initxConfig()
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(initxStatusResponse{
+		Configured:  path != "",
+		Path:        path,
+		AppsDir:     appsDir,
+		IncludesDir: includesDir,
+	})
+}
+
+type initxConfigureRequest struct {
+	Path        string `json:"path"`
+	AppsDir     string `json:"apps_dir"`
+	IncludesDir string `json:"includes_dir"`
+}
+
+func (s *Server) handleInitxConfigure(w http.ResponseWriter, r *http.Request) {
+	var req initxConfigureRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Path == "" {
+		http.Error(w, `{"error":"path is required"}`, http.StatusBadRequest)
+		return
+	}
+	if info, err := os.Stat(req.Path); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"cannot read %s: %v"}`, req.Path, err), http.StatusBadRequest)
+		return
+	} else if info.IsDir() {
+		http.Error(w, fmt.Sprintf(`{"error":"%s is a directory, expected a host config YAML file"}`, req.Path), http.StatusBadRequest)
+		return
+	}
+	if _, err := initx.ParseHostConfig(req.Path); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"invalid host config: %v"}`, err), http.StatusBadRequest)
+		return
+	}
+	appsDir := req.AppsDir
+	if appsDir == "" {
+		appsDir = "."
+	}
+	includesDir := req.IncludesDir
+	if includesDir == "" {
+		includesDir = "."
+	}
+
+	s.initxMu.Lock()
+	s.initxPath = req.Path
+	s.initxAppsDir = appsDir
+	s.initxIncludesDir = includesDir
+	s.initxMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(initxStatusResponse{
+		Configured:  true,
+		Path:        req.Path,
+		AppsDir:     appsDir,
+		IncludesDir: includesDir,
+	})
+}
+
+func (s *Server) handleInitxTopology(w http.ResponseWriter, r *http.Request) {
+	path, appsDir, includesDir := s.initxConfig()
+	if path == "" {
+		http.Error(w, `{"error":"no initx config path set, POST /api/initx/configure first"}`, http.StatusNotFound)
+		return
+	}
+
+	resolver := initx.NewResolver(appsDir, includesDir)
+	topology, err := initx.New(path, resolver).ParseAll()
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"failed to parse initx config: %v"}`, err), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(topology)
+}
+
 // handleDiscoverStream runs one discovery pass and reports only completion
 // or failure over SSE; step-by-step progress is tailed separately by the
 // panel via /api/discover/log/stream, which also covers watch-mode runs
@@ -426,8 +526,8 @@ func (s *Server) runDiscovery(projectID string) (*discovery.Topology, error) {
 		return nil, err
 	}
 
-	if s.initxPath != "" {
-		rules, err := initx.ParseRules(s.initxPath)
+	if initxPath, _, _ := s.initxConfig(); initxPath != "" {
+		rules, err := initx.ParseRules(initxPath)
 		if err == nil {
 			correlate.Correlate(topology, rules)
 			s.discoverLog.append(projectID, fmt.Sprintf("\nCorrelated %d instances with %d initx rules", len(topology.Instances), len(rules)))

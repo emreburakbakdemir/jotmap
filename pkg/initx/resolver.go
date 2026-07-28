@@ -107,6 +107,8 @@ func (r *Resolver) DiscoverAllPkgxConfigs() error {
 
 // AllCached return all resolved configs for building inventory lists
 func (r *Resolver) AllCached() (pkgxConfigs []PkgxConfig, includes []PkgxConfig) {
+	pkgxConfigs = []PkgxConfig{}
+	includes = []PkgxConfig{}
 	for key, cfg := range r.cache {
 		if cfg.Source != "" {
 			includes = append(includes, *cfg)

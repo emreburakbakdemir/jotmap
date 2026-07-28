@@ -32,7 +32,15 @@ export default function App() {
   const [discoverProjectId, setDiscoverProjectId] = useState('');
 
   const { topology: gcpTopology, loading: gcpLoading, error: gcpError, refresh: refreshTopology } = useTopology(selectedProject);
-  const { topology: initxTopology, loading: initxLoading, error: initxError } = useInitxTopology();
+  const {
+    topology: initxTopology,
+    loading: initxLoading,
+    configured: initxConfigured,
+    configuring: initxConfiguring,
+    configureError: initxConfigureError,
+    configure: configureInitx,
+  } = useInitxTopology();
+  const [initxPathInput, setInitxPathInput] = useState('');
   const gcpFilters = useFilters();
   const initxFilters = useInitxFilters();
   const watch = useWatch(refreshTopology);
@@ -69,10 +77,9 @@ export default function App() {
   }
 
   const loading = dataSource === 'gcp' ? gcpLoading : initxLoading;
-  const error = dataSource === 'gcp' ? gcpError : initxError;
 
   if (loading) return <LoadingSpinner />;
-  if (error)   return <ErrorCard message={error} onRetry={refreshTopology} />;
+  if (dataSource === 'gcp' && gcpError) return <ErrorCard message={gcpError} onRetry={refreshTopology} />;
 
   const noGcpData = dataSource === 'gcp' && !displayedGcpTopology?.load_balancers.length;
   const noInitxData = dataSource === 'initx' && !initxTopology?.initx_rules.length;
@@ -117,13 +124,16 @@ export default function App() {
               gap: 16,
               fontFamily: 'monospace',
               color: t.textMuted,
+              background: t.bg,
             }}>
               <div style={{ fontSize: 32, opacity: 0.3 }}>⬡</div>
               <div style={{ fontSize: 13, color: t.textSecond }}>No topology data available</div>
               <div style={{ fontSize: 11 }}>
                 {dataSource === 'gcp'
                   ? 'Run discovery to fetch your GCP infrastructure'
-                  : 'No initx topology found'}
+                  : initxConfigured
+                    ? 'No initx rules found'
+                    : 'No initx config path set yet'}
               </div>
               {dataSource === 'gcp' && (
                 <button
@@ -143,6 +153,53 @@ export default function App() {
                 >
                   ⬡ Run Discovery
                 </button>
+              )}
+              {dataSource === 'initx' && !initxConfigured && (
+                <form
+                  onSubmit={e => {
+                    e.preventDefault();
+                    if (initxPathInput.trim()) configureInitx(initxPathInput.trim());
+                  }}
+                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, marginTop: 8 }}
+                >
+                  <input
+                    type="text"
+                    value={initxPathInput}
+                    onChange={e => setInitxPathInput(e.target.value)}
+                    placeholder="/path/to/initx.yml"
+                    style={{
+                      width: 320,
+                      padding: '8px 10px',
+                      background: t.inputBg,
+                      color: t.inputText,
+                      border: `1px solid ${t.border}`,
+                      borderRadius: 4,
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={initxConfiguring || !initxPathInput.trim()}
+                    style={{
+                      padding: '8px 20px',
+                      background: '#3b82f6',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: 4,
+                      cursor: initxConfiguring ? 'default' : 'pointer',
+                      opacity: initxConfiguring ? 0.6 : 1,
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {initxConfiguring ? 'Loading...' : '⬡ Load Config'}
+                  </button>
+                  {initxConfigureError && (
+                    <div style={{ fontSize: 11, color: '#ef4444' }}>{initxConfigureError}</div>
+                  )}
+                </form>
               )}
             </div>
           ) : dataSource === 'gcp' ? (
