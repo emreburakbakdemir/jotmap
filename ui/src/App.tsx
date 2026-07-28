@@ -25,13 +25,12 @@ export default function App() {
   const t = isDark ? THEME.dark : THEME.light;
 
   const [dataSource, setDataSource] = useState<DataSource>('gcp');
-  const [selectedProject, setSelectedProject] = useState('jotform-rds');
   const [selected, setSelected] = useState<SelectedResource | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [showDiscoverPanel, setShowDiscoverPanel] = useState(false);
   const [discoverProjectId, setDiscoverProjectId] = useState('');
 
-  const { topology: gcpTopology, loading: gcpLoading, error: gcpError, refresh: refreshTopology } = useTopology(selectedProject);
+  const { topology: gcpTopology, loading: gcpLoading, error: gcpError, refresh: refreshTopology } = useTopology();
   const {
     topology: initxTopology,
     loading: initxLoading,
@@ -44,7 +43,7 @@ export default function App() {
   const gcpFilters = useFilters();
   const initxFilters = useInitxFilters();
   const watch = useWatch(refreshTopology);
-  const history = useTopologyHistory(selectedProject, gcpTopology);
+  const history = useTopologyHistory(gcpTopology);
 
   // Tailed at the App level (not inside DiscoverPanel) so console output
   // survives the panel being closed and reopened.
@@ -58,11 +57,9 @@ export default function App() {
   // first history selection has ever resolved.
   const displayedGcpTopology = history.pinnedTopology ?? gcpTopology;
 
-  function handleProjectChange(project: string) {
-    setSelectedProject(project);
-    setSelected(null);
-    gcpFilters.resetFilters();
-  }
+  // Follows whatever is on screen, so pinning another project's snapshot
+  // relabels the sidebar to that project rather than the last-discovered one.
+  const activeProject = displayedGcpTopology?.project_id ?? '';
 
   function handleDataSourceChange(source: DataSource) {
     setDataSource(source);
@@ -91,8 +88,7 @@ export default function App() {
         onDataSourceChange={handleDataSourceChange}
         topology={displayedGcpTopology}
         initxTopology={initxTopology}
-        selectedProject={selectedProject}
-        onProjectChange={handleProjectChange}
+        activeProject={activeProject}
         search={dataSource === 'gcp' ? gcpFilters.search : initxFilters.search}
         onSearchChange={dataSource === 'gcp' ? gcpFilters.setSearch : initxFilters.setSearch}
         visibleTypes={gcpFilters.visibleTypes}

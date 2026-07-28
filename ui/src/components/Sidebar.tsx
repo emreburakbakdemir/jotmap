@@ -13,8 +13,6 @@ function formatHistoryTimestamp(iso: string): string {
   });
 }
 
-const AVAILABLE_PROJECTS = ['jotform-rds'];
-
 export interface VisibleTypes {
   firewall: boolean;
   lb: boolean;
@@ -35,8 +33,7 @@ interface Props {
   onDataSourceChange:           (source: DataSource) => void;
   topology:                     Topology | null;
   initxTopology:                InitxTopology | null;
-  selectedProject:              string;
-  onProjectChange:              (project: string) => void;
+  activeProject:                string;
   search:                       string;
   onSearchChange:               (value: string) => void;
   visibleTypes:                 VisibleTypes;
@@ -76,8 +73,7 @@ export function Sidebar({
   onDataSourceChange,
   topology,
   initxTopology,
-  selectedProject,
-  onProjectChange,
+  activeProject,
   search,
   onSearchChange,
   visibleTypes,
@@ -158,31 +154,31 @@ export function Sidebar({
         ))}
       </div>
 
-      {/* GCP: Project Selector */}
+      {/* GCP: Active Project — read from the loaded topology, not selectable.
+          The server holds one topology at a time, so this reflects whichever
+          project was discovered most recently. */}
       {isGcp && (
         <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
           <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
             Project
           </div>
-          <select
-            value={selectedProject}
-            onChange={e => onProjectChange(e.target.value)}
+          <div
+            title={activeProject || undefined}
             style={{
-              width: '100%',
               padding: '6px 8px',
               fontSize: 12,
               fontFamily: 'monospace',
               border: `1px solid ${t.border}`,
               borderRadius: 4,
               background: t.inputBg,
-              color: t.inputText,
-              cursor: 'pointer',
+              color: activeProject ? t.inputText : t.textMuted,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
             }}
           >
-            {AVAILABLE_PROJECTS.map(p => (
-              <option key={p} value={p}>{p}</option>
-            ))}
-          </select>
+            {activeProject || 'none discovered'}
+          </div>
         </div>
       )}
 
@@ -209,12 +205,32 @@ export function Sidebar({
           >
             <option value="latest">Latest (live)</option>
             {history.isPinnedEvicted && history.selectedId && (
-              <option value={history.selectedId}>{formatHistoryTimestamp(topology?.discovered_at ?? '')} (no longer retained)</option>
+              <option value={history.selectedId}>
+                {topology?.project_id ? `${topology.project_id} — ` : ''}
+                {formatHistoryTimestamp(topology?.discovered_at ?? '')} (no longer retained)
+              </option>
             )}
             {history.entries.map(e => (
-              <option key={e.id} value={e.id}>{formatHistoryTimestamp(e.discovered_at)}</option>
+              <option key={e.id} value={e.id}>
+                {e.project_id ? `${e.project_id} — ` : ''}{formatHistoryTimestamp(e.discovered_at)}
+              </option>
             ))}
           </select>
+          {/* Confirms which snapshot the list/graph are actually showing —
+              without it a pinned discovery is indistinguishable from live. */}
+          {history.selectedId && !history.pinnedLoading && topology && (
+            <div style={{
+              fontSize: 10, color: t.textSecond, marginTop: 6,
+              background: `${t.inputBg}`, border: `1px solid ${t.border}`,
+              borderRadius: 4, padding: '5px 8px', lineHeight: 1.5,
+            }}>
+              <div style={{ color: t.textMuted }}>Viewing snapshot</div>
+              <div style={{ fontWeight: 700, color: t.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {topology.project_id}
+              </div>
+              <div>{formatHistoryTimestamp(topology.discovered_at)}</div>
+            </div>
+          )}
           {history.pinnedLoading && (
             <div style={{ fontSize: 10, color: t.textMuted, marginTop: 4 }}>Loading...</div>
           )}
