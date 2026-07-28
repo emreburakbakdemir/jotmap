@@ -16,6 +16,7 @@ export function useFilters() {
     STOPPED: true,
     TERMINATED: true,
   });
+  const [unconnectedGridColumns, setUnconnectedGridColumns] = useState(6);
 
   function resetFilters() {
     setSearch('');
@@ -24,12 +25,14 @@ export function useFilters() {
       instance: true, healthCheck: true,
     });
     setVisibleStatuses({ RUNNING: true, STOPPED: true, TERMINATED: true });
+    setUnconnectedGridColumns(6);
   }
 
   return {
     search, setSearch,
     visibleTypes, setVisibleTypes,
     visibleStatuses, setVisibleStatuses,
+    unconnectedGridColumns, setUnconnectedGridColumns,
     resetFilters,
   };
 }

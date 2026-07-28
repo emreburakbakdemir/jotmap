@@ -13,6 +13,7 @@ export interface BuildGraphOptions {
   search: string;
   visibleTypes: VisibleTypes;
   visibleStatuses: VisibleStatuses;
+  unconnectedGridColumns?: number;
 }
 
 function makeEdge(
@@ -35,7 +36,7 @@ function makeEdge(
 }
 
 export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges: Edge[] } {
-  const { topology, search, visibleTypes, visibleStatuses } = opts;
+  const { topology, search, visibleTypes, visibleStatuses, unconnectedGridColumns = 6 } = opts;
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   const seenNodes = new Set<string>();
@@ -129,7 +130,24 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
     }
   }
 
-  // Run dagre layout
+  // Instances not reachable from any load balancer / backend service /
+  // instance group (e.g. standalone VMs) are still shown, as loose nodes.
+  const unconnectedIds = new Set<string>();
+  if (visibleTypes.instance) {
+    for (const vm of topology.instances) {
+      const vmId = `vm-${vm.name}`;
+      if (seenNodes.has(vmId)) continue;
+      if (!visibleStatuses[vm.status as keyof typeof visibleStatuses]) continue;
+      if (!vmMatches(vm)) continue;
+
+      addNode(vmId, 'instance', { ...vm, unconnected: true });
+      unconnectedIds.add(vmId);
+    }
+  }
+
+  // Run dagre layout on the connected graph only; isolated nodes have no
+  // edges to derive a rank from, so dagre would otherwise stack them all
+  // at rank 0 instead of alongside the instances they sit next to.
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
   g.setGraph({
@@ -138,9 +156,69 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
     ranksep: DAGRE_CONFIG.ranksep,
   });
 
-  for (const node of nodes) {
+  const connectedNodes = nodes.filter(n => !unconnectedIds.has(n.id));
+
+  // Resource type determines depth, not edge distance. Without this dagre
+  // ranks purely by path length, so a load balancer with no backend services
+  // lands at the same depth as an instance three hops down another chain.
+  const rankByType: Record<string, number> = {
+    lb: 0, backendService: 1, instanceGroup: 2, instance: 3,
+  };
+
+  // Tiers are compacted per connected component, so a chain that skips a tier
+  // closes the gap instead of leaving an empty band: an LB wired straight to
+  // instances sits directly above them, while a full four-tier chain elsewhere
+  // in the graph keeps all four of its levels.
+  const adjacency = new Map<string, string[]>();
+  for (const node of connectedNodes) adjacency.set(node.id, []);
+  for (const edge of edges) {
+    adjacency.get(edge.source)?.push(edge.target);
+    adjacency.get(edge.target)?.push(edge.source);
+  }
+
+  const componentOf = new Map<string, number>();
+  const components: string[][] = [];
+  for (const node of connectedNodes) {
+    if (componentOf.has(node.id)) continue;
+    const members: string[] = [];
+    const queue = [node.id];
+    componentOf.set(node.id, components.length);
+    while (queue.length > 0) {
+      const current = queue.pop()!;
+      members.push(current);
+      for (const neighbor of adjacency.get(current) ?? []) {
+        if (componentOf.has(neighbor)) continue;
+        componentOf.set(neighbor, components.length);
+        queue.push(neighbor);
+      }
+    }
+    components.push(members);
+  }
+
+  const nodeById = new Map(connectedNodes.map(n => [n.id, n]));
+  // Per component, map the tiers actually present onto consecutive levels.
+  const compactedRank = components.map(members => {
+    const present = new Set<number>();
+    for (const id of members) {
+      const type = nodeById.get(id)?.type as string;
+      if (type in rankByType) present.add(rankByType[type]);
+    }
+    const ordered = [...present].sort((a, b) => a - b);
+    return new Map(ordered.map((tier, index) => [tier, index]));
+  });
+
+  for (const node of connectedNodes) {
     const dims = NODE_DIMENSIONS[node.type as keyof typeof NODE_DIMENSIONS];
-    g.setNode(node.id, { width: dims.width, height: dims.height });
+    const tier = rankByType[node.type as string];
+    const componentIndex = componentOf.get(node.id);
+    const rank = tier !== undefined && componentIndex !== undefined
+      ? compactedRank[componentIndex].get(tier)
+      : undefined;
+    // Health checks hang off backend services and have no fixed tier, so they
+    // keep dagre's inferred rank rather than being pinned to a level.
+    g.setNode(node.id, rank !== undefined
+      ? { width: dims.width, height: dims.height, rank }
+      : { width: dims.width, height: dims.height });
   }
   for (const edge of edges) {
     g.setEdge(edge.source, edge.target);
@@ -148,13 +226,43 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
 
   dagre.layout(g);
 
-  for (const node of nodes) {
+  let maxInstanceTop = 0;
+  let maxInstanceRight = 0;
+  let hasConnectedInstance = false;
+  for (const node of connectedNodes) {
     const pos = g.node(node.id);
     const dims = NODE_DIMENSIONS[node.type as keyof typeof NODE_DIMENSIONS];
-    node.position = {
-      x: pos.x - dims.width / 2,
-      y: pos.y - dims.height / 2,
-    };
+    const x = pos.x - dims.width / 2;
+    const y = pos.y - dims.height / 2;
+    node.position = { x, y };
+    if (node.type === 'instance') {
+      hasConnectedInstance = true;
+      maxInstanceTop = Math.max(maxInstanceTop, y);
+      maxInstanceRight = Math.max(maxInstanceRight, x + dims.width);
+    }
+  }
+
+  // Place unconnected instances beside the connected instances, on the
+  // same row, wrapping into further rows below as needed.
+  if (unconnectedIds.size > 0) {
+    const dims = NODE_DIMENSIONS.instance;
+    const rowY = hasConnectedInstance ? maxInstanceTop : 0;
+    const rowStartX = hasConnectedInstance ? maxInstanceRight + DAGRE_CONFIG.nodesep : 0;
+    const maxPerRow = Math.max(1, unconnectedGridColumns);
+    let cursorX = rowStartX;
+    let cursorY = rowY;
+    let countInRow = 0;
+    for (const node of nodes) {
+      if (!unconnectedIds.has(node.id)) continue;
+      if (countInRow >= maxPerRow) {
+        cursorX = hasConnectedInstance ? maxInstanceRight + DAGRE_CONFIG.nodesep : 0;
+        cursorY += dims.height + DAGRE_CONFIG.nodesep;
+        countInRow = 0;
+      }
+      node.position = { x: cursorX, y: cursorY };
+      cursorX += dims.width + DAGRE_CONFIG.nodesep;
+      countInRow += 1;
+    }
   }
 
   return { nodes, edges };
