@@ -1,5 +1,6 @@
 import { NODE_COLORS, STATUS_COLORS, THEME } from '../utils/constants';
 import { useTheme } from '../utils/theme';
+import { Highlight } from './Highlight';
 import type { ResourceType, ResourceData } from './DetailPanel';
 
 const RESOURCE_TYPE_LABEL: Record<ResourceType, string> = {
@@ -64,10 +65,12 @@ interface Props {
   indent?: number;
   selected?: boolean;
   collapsedSummary?: string;
+  /** Already-normalized search term, highlighted in the name and chips. */
+  needle?: string;
   onSelect: () => void;
 }
 
-export function ResourceRow({ type, data, indent = 0, selected = false, collapsedSummary, onSelect }: Props) {
+export function ResourceRow({ type, data, indent = 0, selected = false, collapsedSummary, needle = '', onSelect }: Props) {
   const { isDark }  = useTheme();
   const t           = isDark ? THEME.dark : THEME.light;
   const accent      = getAccentColor(type, data);
@@ -102,7 +105,7 @@ export function ResourceRow({ type, data, indent = 0, selected = false, collapse
         flex: '0 0 auto',
         maxWidth: 260,
       }}>
-        {name}
+        <Highlight text={name} needle={needle} />
       </span>
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', flex: 1 }}>
         {chips.map((chip, i) => {
@@ -118,7 +121,7 @@ export function ResourceRow({ type, data, indent = 0, selected = false, collapse
               borderRadius: 3,
               fontWeight: isTypeChip ? 600 : 400,
             }}>
-              {chip}
+              <Highlight text={chip} needle={needle} />
             </span>
           );
         })}
