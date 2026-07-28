@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { NODE_COLORS, STATUS_COLORS, INITX_NODE_COLORS, THEME } from '../utils/constants';
 import { useTheme } from '../utils/theme';
+import { normalizeSearch } from '../utils/searchMatch';
+import { Highlight } from './Highlight';
 import type {
   EmbeddedLoadBalancer,
   EmbeddedBackendService,
@@ -175,9 +178,41 @@ function getHeaderColor(type: ResourceType, data: ResourceData): string {
   return NODE_COLORS[type as keyof typeof NODE_COLORS] ?? '#94a3b8';
 }
 
+/**
+ * A list item is either a plain string, or an expandable entry showing only
+ * its `label` until opened, then its `details` as label/value rows.
+ */
+interface ListItem {
+  label: string;
+  details: Field[];
+}
+
 interface ListSection {
   label: string;
-  items: string[];
+  items: (string | ListItem)[];
+}
+
+function isExpandable(item: string | ListItem): item is ListItem {
+  return typeof item !== 'string';
+}
+
+/** The detail rows shown when a firewall rule row is expanded. */
+function firewallDetails(fw: Firewall): Field[] {
+  const rules = [
+    ...(fw.allowed ?? []).map(a => a.ports?.length ? `${a.protocol}:${a.ports.join(',')}` : a.protocol),
+    ...(fw.denied ?? []).map(a => a.ports?.length ? `${a.protocol}:${a.ports.join(',')}` : a.protocol),
+  ];
+  return [
+    { label: 'Direction', value: fw.direction },
+    { label: 'Priority',  value: fw.priority },
+    { label: 'Network',   value: fw.network },
+    { label: fw.denied?.length ? 'Denied' : 'Allowed', value: rules.join(', ') || null },
+    { label: 'Target Tags',   value: fw.target_tags?.join(', ') || '(all instances)' },
+    { label: 'Source Ranges', value: fw.source_ranges?.join(', ') || null },
+    { label: 'Source Tags',   value: fw.source_tags?.join(', ') || null },
+    { label: 'Dest Ranges',   value: fw.dest_ranges?.join(', ') || null },
+    { label: 'Disabled',      value: fw.disabled ? 'yes' : 'no' },
+  ].filter(f => f.value != null);
 }
 
 function getListSections(type: ResourceType, data: ResourceData): ListSection[] {
@@ -227,14 +262,13 @@ function getListSections(type: ResourceType, data: ResourceData): ListSection[] 
       if (initx?.run?.length) {
         sections.push({ label: 'Run Scripts', items: initx.run });
       }
-      const fws = d.firewalls as { name: string; direction: string; priority: number; target_tags?: string[] }[] | undefined;
+      const fws = d.firewalls as Firewall[] | undefined;
       if (fws?.length) {
+        // Collapsed these show just the rule name; the rest of the rule is
+        // behind the row's disclosure toggle.
         sections.push({
           label: 'Firewall Rules',
-          items: fws.map(fw => {
-            const target = fw.target_tags?.length ? fw.target_tags.join(',') : 'all';
-            return `${fw.name} (${fw.direction}, p:${fw.priority}, ${target})`;
-          }),
+          items: fws.map(fw => ({ label: fw.name, details: firewallDetails(fw) })),
         });
       }
       break;
@@ -245,14 +279,82 @@ function getListSections(type: ResourceType, data: ResourceData): ListSection[] 
   return sections;
 }
 
+/**
+ * A list row that shows only its label until expanded, then reveals the
+ * item's detail rows beneath it.
+ */
+function ExpandableItem({ item, needle, striped, t }: {
+  item: ListItem;
+  needle: string;
+  striped: boolean;
+  t: typeof THEME.light | typeof THEME.dark;
+}) {
+  // Open when the search matched something only visible once expanded, so a
+  // hit is never hidden behind a collapsed row.
+  const matchesDetails = needle !== ''
+    && !item.label.toLowerCase().includes(needle)
+    && item.details.some(f => f.value != null && String(f.value).toLowerCase().includes(needle));
+  const [open, setOpen] = useState(false);
+  const expanded = open || matchesDetails;
+
+  return (
+    <div style={{ background: striped ? t.surface : 'transparent' }}>
+      <div
+        onClick={() => setOpen(o => !o)}
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          gap: 6,
+          padding: '4px 16px 4px 16px',
+          fontSize: 11,
+          color: t.textSecond,
+          cursor: 'pointer',
+          userSelect: 'none',
+          wordBreak: 'break-all',
+        }}
+      >
+        <span style={{ color: t.textMuted, fontSize: 8, flexShrink: 0, width: 8 }}>
+          {expanded ? '▼' : '▶'}
+        </span>
+        <span style={{ flex: 1 }}>
+          <Highlight text={item.label} needle={needle} />
+        </span>
+      </div>
+      {expanded && (
+        <div style={{ paddingBottom: 4 }}>
+          {item.details.map(field => (
+            <div key={field.label} style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              gap: 12,
+              padding: '3px 16px 3px 30px',
+              fontSize: 11,
+            }}>
+              <span style={{ color: t.textMuted, flexShrink: 0 }}>{field.label}</span>
+              <span style={{ color: t.textSecond, textAlign: 'right', wordBreak: 'break-all' }}>
+                {field.value != null && field.value !== ''
+                  ? <Highlight text={String(field.value)} needle={needle} />
+                  : '—'}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface Props {
   selected: SelectedResource;
+  search?: string;
   onClose: () => void;
 }
 
-export function DetailPanel({ selected, onClose }: Props) {
+export function DetailPanel({ selected, search = '', onClose }: Props) {
   const { isDark }  = useTheme();
   const t           = isDark ? THEME.dark : THEME.light;
+  const needle      = normalizeSearch(search);
   const { type, data, breadcrumb } = selected;
   const meta        = TYPE_META[type];
   const fields      = getFields(type, data);
@@ -311,13 +413,13 @@ export function DetailPanel({ selected, onClose }: Props) {
             {breadcrumb.map((crumb, i) => (
               <span key={i}>
                 {i > 0 && <span style={{ margin: '0 3px', opacity: 0.5 }}>›</span>}
-                <span>{crumb}</span>
+                <span><Highlight text={crumb} needle={needle} /></span>
               </span>
             ))}
           </div>
         )}
         <div style={{ fontSize: 15, fontWeight: 700, color: t.textPrimary, marginBottom: 4, paddingRight: 24 }}>
-          {name}
+          <Highlight text={name} needle={needle} />
         </div>
         <div style={{ fontSize: 11, color: headerColor, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           {meta.label}
@@ -349,7 +451,9 @@ export function DetailPanel({ selected, onClose }: Props) {
               textAlign: 'right',
               wordBreak: 'break-all',
             }}>
-              {field.value != null && field.value !== '' ? field.value : '—'}
+              {field.value != null && field.value !== ''
+                ? <Highlight text={String(field.value)} needle={needle} />
+                : '—'}
             </span>
           </div>
         ))}
@@ -369,7 +473,15 @@ export function DetailPanel({ selected, onClose }: Props) {
           }}>
             {section.label} ({section.items.length})
           </div>
-          {section.items.map((item, i) => (
+          {section.items.map((item, i) => isExpandable(item) ? (
+            <ExpandableItem
+              key={i}
+              item={item}
+              needle={needle}
+              striped={i % 2 !== 0}
+              t={t}
+            />
+          ) : (
             <div key={i} style={{
               padding: '4px 16px 4px 24px',
               fontSize: 11,
@@ -377,7 +489,7 @@ export function DetailPanel({ selected, onClose }: Props) {
               background: i % 2 === 0 ? 'transparent' : t.surface,
               wordBreak: 'break-all',
             }}>
-              {item}
+              <Highlight text={item} needle={needle} />
             </div>
           ))}
         </div>
