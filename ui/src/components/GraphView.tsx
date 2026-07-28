@@ -5,6 +5,7 @@ import {
   Background,
   Controls,
   MiniMap,
+  Panel,
   type Node,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -34,17 +35,19 @@ interface Props {
   search: string;
   visibleTypes: VisibleTypes;
   visibleStatuses: VisibleStatuses;
+  unconnectedGridColumns: number;
+  onUnconnectedGridColumnsChange: (columns: number) => void;
   selected: SelectedResource | null;
   onSelect: (resource: SelectedResource | null) => void;
 }
 
-function GraphViewInner({ topology, search, visibleTypes, visibleStatuses, selected, onSelect }: Props) {
+function GraphViewInner({ topology, search, visibleTypes, visibleStatuses, unconnectedGridColumns, onUnconnectedGridColumnsChange, selected, onSelect }: Props) {
   const { isDark } = useTheme();
   const t = isDark ? THEME.dark : THEME.light;
 
   const { nodes: rawNodes, edges } = useMemo(
-    () => buildGraphData({ topology, search, visibleTypes, visibleStatuses }),
-    [topology, search, visibleTypes, visibleStatuses],
+    () => buildGraphData({ topology, search, visibleTypes, visibleStatuses, unconnectedGridColumns }),
+    [topology, search, visibleTypes, visibleStatuses, unconnectedGridColumns],
   );
 
   const selectedNodeId = useMemo(() => {
@@ -58,6 +61,11 @@ function GraphViewInner({ topology, search, visibleTypes, visibleStatuses, selec
   const { nodes, edges: dimmedEdges } = useMemo(
     () => applyDimming(rawNodes, edges, selectedNodeId),
     [rawNodes, edges, selectedNodeId],
+  );
+
+  const unconnectedCount = useMemo(
+    () => rawNodes.filter(n => n.data.unconnected).length,
+    [rawNodes],
   );
 
   const handleNodeClick = useCallback((_: React.MouseEvent, node: Node) => {
@@ -82,6 +90,48 @@ function GraphViewInner({ topology, search, visibleTypes, visibleStatuses, selec
         proOptions={{ hideAttribution: false }}
         colorMode={isDark ? 'dark' : 'light'}
       >
+        {unconnectedCount > 0 && (
+          <Panel position="top-left">
+            <div style={{
+              background: t.surface,
+              border: `1px solid ${t.border}`,
+              borderRadius: 6,
+              padding: '8px 10px',
+              fontFamily: 'monospace',
+              fontSize: 11,
+              color: t.textSecond,
+              boxShadow: isDark ? '0 2px 8px rgba(0,0,0,0.35)' : '0 2px 8px rgba(0,0,0,0.10)',
+            }}>
+              <div style={{ color: t.textMuted, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+                Unconnected Instances
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span>Per row</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={unconnectedGridColumns}
+                  onChange={e => {
+                    const value = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(value)) onUnconnectedGridColumnsChange(Math.min(50, Math.max(1, value)));
+                  }}
+                  style={{
+                    width: 52,
+                    padding: '3px 6px',
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    border: `1px solid ${t.border}`,
+                    borderRadius: 4,
+                    background: t.inputBg,
+                    color: t.inputText,
+                  }}
+                />
+                <span style={{ color: t.textMuted }}>of {unconnectedCount}</span>
+              </label>
+            </div>
+          </Panel>
+        )}
         <Background color={t.textMuted} gap={20} size={1} />
         <Controls />
         <MiniMap

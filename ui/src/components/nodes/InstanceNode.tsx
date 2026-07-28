@@ -21,11 +21,15 @@ export function InstanceNode({ data }: NodeProps) {
   const statusColor = STATUS_COLORS[status as keyof typeof STATUS_COLORS] ?? '#64748b';
   const initx        = data.initx as { registry?: string; run?: string[]; supervisor?: unknown[] } | undefined;
   const firewallCount = (data.firewalls as unknown[] | undefined)?.length ?? 0;
+  const unconnected  = data.unconnected as boolean | undefined;
 
   return (
     <div style={{
       background: isDark ? NODE_BG_DARK.instance : NODE_BG.instance,
       borderTop: `4px solid ${statusColor}`,
+      borderLeft: unconnected ? `1px dashed ${muted}` : undefined,
+      borderRight: unconnected ? `1px dashed ${muted}` : undefined,
+      borderBottom: unconnected ? `1px dashed ${muted}` : undefined,
       borderRadius: 6,
       width: 210,
       fontSize: 11,
@@ -36,7 +40,7 @@ export function InstanceNode({ data }: NodeProps) {
       color: text,
       overflow: 'hidden',
     }}>
-      <Handle type="target" position={Position.Top} />
+      {!unconnected && <Handle type="target" position={Position.Top} />}
 
       <div style={{ padding: '8px 12px 6px', borderBottom: `1px solid ${isDark ? '#1e293b' : '#e2e8f0'}` }}>
         <div style={{ fontSize: 9, fontWeight: 700, color: statusColor, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>

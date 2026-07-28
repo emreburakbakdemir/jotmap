@@ -214,6 +214,8 @@ export default function App() {
                 search={gcpFilters.search}
                 visibleTypes={gcpFilters.visibleTypes}
                 visibleStatuses={gcpFilters.visibleStatuses}
+                unconnectedGridColumns={gcpFilters.unconnectedGridColumns}
+                onUnconnectedGridColumnsChange={gcpFilters.setUnconnectedGridColumns}
                 selected={selected}
                 onSelect={setSelected}
               />
@@ -243,6 +245,7 @@ export default function App() {
       {selected && (
         <DetailPanel
           selected={selected}
+          search={dataSource === 'gcp' ? gcpFilters.search : initxFilters.search}
           onClose={() => setSelected(null)}
         />
       )}
