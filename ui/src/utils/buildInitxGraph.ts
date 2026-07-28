@@ -4,16 +4,12 @@ import type { InitxTopology, PkgxConfig } from '../types/initx';
 import type { InitxVisibleTypes } from '../hooks/useInitxFilters';
 import type { ResourceType } from '../components/DetailPanel';
 import { INITX_NODE_DIMENSIONS, INITX_EDGE_STYLES } from './constants';
+import { deepMatches, normalizeSearch } from './searchMatch';
 
 export interface BuildInitxGraphOptions {
   topology: InitxTopology;
   search: string;
   visibleTypes: InitxVisibleTypes;
-}
-
-function matches(name: string, lowerSearch: string): boolean {
-  if (!lowerSearch) return true;
-  return name.toLowerCase().includes(lowerSearch);
 }
 
 function makeEdge(
@@ -37,7 +33,10 @@ function makeEdge(
 
 export function buildInitxGraph(opts: BuildInitxGraphOptions): { nodes: Node[]; edges: Edge[] } {
   const { topology, visibleTypes } = opts;
-  const lowerSearch = opts.search.toLowerCase();
+  // Search covers every field of a rule or config — apt packages, mod
+  // versions, users, paths, run steps — not just the resource's name.
+  const lowerSearch = normalizeSearch(opts.search);
+  const hit = (resource: unknown) => deepMatches(resource, lowerSearch);
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   const seenNodes = new Set<string>();
@@ -65,11 +64,14 @@ export function buildInitxGraph(opts: BuildInitxGraphOptions): { nodes: Node[]; 
   }
 
   function renderPkgxChildren(pc: PkgxConfig, pcId: string, parentPattern?: string) {
+    // A child stays visible when its parent config or rule matched, since it
+    // is part of the context of that match.
+    const parentHit = hit(pc) || (parentPattern !== undefined && hit(parentPattern));
+
     if (pc.use) {
       for (const inc of pc.use) {
         if (!visibleTypes.initxInclude) continue;
-        if (lowerSearch && !matches(inc.name, lowerSearch) && !matches(pc.name, lowerSearch) &&
-            !(parentPattern && matches(parentPattern, lowerSearch))) continue;
+        if (!parentHit && !hit(inc)) continue;
         const incId = `inc-${inc.name}`;
         addNode(incId, 'initxInclude', { ...inc });
         addEdge(pcId, incId, 'pkgx-inc');
@@ -79,8 +81,7 @@ export function buildInitxGraph(opts: BuildInitxGraphOptions): { nodes: Node[]; 
     if (pc.mods) {
       for (const mod of pc.mods) {
         if (!visibleTypes.initxMod) continue;
-        if (lowerSearch && !matches(mod.name, lowerSearch) && !matches(pc.name, lowerSearch) &&
-            !(parentPattern && matches(parentPattern, lowerSearch))) continue;
+        if (!parentHit && !hit(mod)) continue;
         const modId = `mod-${mod.name}`;
         addNode(modId, 'initxMod', { ...mod });
         addEdge(pcId, modId, 'pkgx-mod');
@@ -93,13 +94,10 @@ export function buildInitxGraph(opts: BuildInitxGraphOptions): { nodes: Node[]; 
     const rule = topology.initx_rules[i];
     if (!visibleTypes.initxRule) continue;
 
-    if (lowerSearch && !matches(rule.pattern, lowerSearch)) {
-      const hasSvMatch = rule.supervisor?.some(sv => matches(sv.name, lowerSearch)) ?? false;
-      const hasPkgxMatch = rule.pkgx_config ? matches(rule.pkgx_config.name, lowerSearch) : false;
-      const hasIncMatch = rule.pkgx_config?.use?.some(inc => matches(inc.name, lowerSearch)) ?? false;
-      const hasModMatch = rule.pkgx_config?.mods?.some(mod => matches(mod.name, lowerSearch)) ?? false;
-      if (!hasSvMatch && !hasPkgxMatch && !hasIncMatch && !hasModMatch) continue;
-    }
+    // Deep match: the rule surfaces if anything inside it matches, including
+    // its supervisors, its pkgx config and that config's includes and mods.
+    if (!hit(rule)) continue;
+    const patternHit = hit(rule.pattern);
 
     const hrId = `ir-${i}`;
     addNode(hrId, 'initxRule', { ...rule });
@@ -107,7 +105,7 @@ export function buildInitxGraph(opts: BuildInitxGraphOptions): { nodes: Node[]; 
     if (rule.supervisor) {
       for (const sv of rule.supervisor) {
         if (!visibleTypes.initxSupervisor) continue;
-        if (lowerSearch && !matches(sv.name, lowerSearch) && !matches(rule.pattern, lowerSearch)) continue;
+        if (!patternHit && !hit(sv)) continue;
         const svId = `sv-${rule.pattern}-${sv.name}`;
         addNode(svId, 'initxSupervisor', { ...sv, hostPattern: rule.pattern });
         addEdge(hrId, svId, 'ir-sv');
@@ -116,9 +114,7 @@ export function buildInitxGraph(opts: BuildInitxGraphOptions): { nodes: Node[]; 
 
     if (rule.pkgx_config && visibleTypes.pkgxConfig) {
       const pc = rule.pkgx_config;
-      if (!lowerSearch || matches(pc.name, lowerSearch) || matches(rule.pattern, lowerSearch) ||
-          pc.use?.some(inc => matches(inc.name, lowerSearch)) ||
-          pc.mods?.some(mod => matches(mod.name, lowerSearch))) {
+      if (patternHit || hit(pc)) {
         const pcId = `pkgx-${pc.name}`;
         addNode(pcId, 'pkgxConfig', { ...pc });
         addEdge(hrId, pcId, 'ir-pkgx');
@@ -130,9 +126,7 @@ export function buildInitxGraph(opts: BuildInitxGraphOptions): { nodes: Node[]; 
   // --- Standalone pkgx configs (not linked via initx rules) ---
   if (visibleTypes.pkgxConfig && topology.pkgx_configs) {
     for (const pc of topology.pkgx_configs) {
-      if (lowerSearch && !matches(pc.name, lowerSearch) &&
-          !pc.use?.some(inc => matches(inc.name, lowerSearch)) &&
-          !pc.mods?.some(mod => matches(mod.name, lowerSearch))) continue;
+      if (!hit(pc)) continue;
 
       const pcId = `pkgx-${pc.name}`;
       addNode(pcId, 'pkgxConfig', { ...pc });

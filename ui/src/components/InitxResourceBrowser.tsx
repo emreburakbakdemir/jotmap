@@ -3,6 +3,8 @@ import type { InitxTopology, InitxRule } from '../types/initx';
 import type { InitxVisibleTypes } from '../hooks/useInitxFilters';
 import type { SelectedResource, ResourceType } from './DetailPanel';
 import { INITX_NODE_COLORS, THEME } from '../utils/constants';
+import { deepMatches, normalizeSearch } from '../utils/searchMatch';
+import { Highlight } from './Highlight';
 import { useTheme } from '../utils/theme';
 
 interface Props {
@@ -13,21 +15,20 @@ interface Props {
   onSelect: (resource: SelectedResource | null) => void;
 }
 
-function matches(name: string, search: string): boolean {
-  if (search.length <= 1) return true;
-  return name.toLowerCase().includes(search.toLowerCase());
+// Search covers every field of a resource — a rule's supervisors, its pkgx
+// config, that config's apt packages, mods, users and paths — not just names.
+// Single-character input is ignored as too broad.
+function needleOf(search: string): string {
+  const needle = normalizeSearch(search);
+  return needle.length <= 1 ? '' : needle;
+}
+
+function matches(resource: unknown, search: string): boolean {
+  return deepMatches(resource, needleOf(search));
 }
 
 function ruleMatchesSearch(rule: InitxRule, search: string): boolean {
-  if (search.length <= 1) return true;
-  if (matches(rule.pattern, search)) return true;
-  if (rule.supervisor?.some(sv => matches(sv.name, search))) return true;
-  if (rule.pkgx_config) {
-    if (matches(rule.pkgx_config.name, search)) return true;
-    if (rule.pkgx_config.use?.some(inc => matches(inc.name, search))) return true;
-    if (rule.pkgx_config.mods?.some(mod => matches(mod.name, search))) return true;
-  }
-  return false;
+  return matches(rule, search);
 }
 
 function isSelected(selected: SelectedResource | null, type: string, name: string): boolean {
@@ -38,12 +39,14 @@ function isSelected(selected: SelectedResource | null, type: string, name: strin
 
 // --- Shared row component ---
 function Row({
-  name, color, indent, selected: sel, onClick, badge, chips, t,
+  name, color, indent, selected: sel, onClick, badge, chips, needle = '', t,
 }: {
   name: string; color: string; indent: number;
   selected: boolean; onClick: () => void;
   badge?: { text: string; color: string } | null;
   chips?: string[];
+  /** Already-normalized search term, highlighted in the name and chips. */
+  needle?: string;
   t: typeof THEME.light | typeof THEME.dark;
 }) {
   const basePadding = 16 + indent * 20;
@@ -68,7 +71,7 @@ function Row({
         textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         flex: '0 0 auto', maxWidth: 260,
       }}>
-        {name}
+        <Highlight text={name} needle={needle} />
       </span>
       {badge && (
         <span style={{
@@ -84,7 +87,7 @@ function Row({
             fontSize: 10, fontFamily: 'monospace', color: t.textMuted,
             background: t.border, padding: '1px 6px', borderRadius: 3,
           }}>
-            {chip}
+            <Highlight text={chip} needle={needle} />
           </span>
         ))}
       </div>
@@ -137,6 +140,7 @@ function toggleBtnStyle(color: string, borderColor: string): React.CSSProperties
 export function InitxResourceBrowser({ topology, search, visibleTypes, selected, onSelect }: Props) {
   const { isDark } = useTheme();
   const t = isDark ? THEME.dark : THEME.light;
+  const needle = needleOf(search);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
 
@@ -185,17 +189,17 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
   }, [topology]);
 
   const visibleSupervisors = useMemo(
-    () => allSupervisors.filter(({ sv }) => matches(sv.name, search)),
+    () => allSupervisors.filter(({ sv }) => matches(sv, search)),
     [allSupervisors, search],
   );
 
   const visiblePkgxConfigs = useMemo(
-    () => topology.pkgx_configs.filter(pc => matches(pc.name, search)),
+    () => topology.pkgx_configs.filter(pc => matches(pc, search)),
     [topology, search],
   );
 
   const visibleIncludes = useMemo(
-    () => topology.includes.filter(inc => matches(inc.name, search)),
+    () => topology.includes.filter(inc => matches(inc, search)),
     [topology, search],
   );
 
@@ -214,7 +218,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
   }, [topology]);
 
   const visibleMods = useMemo(
-    () => allMods.filter(mod => matches(mod.name, search)),
+    () => allMods.filter(mod => matches(mod, search)),
     [allMods, search],
   );
 
@@ -226,8 +230,8 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
       toOpen.add(ruleId);
       if (rule.pkgx_config) {
         const pcId = `pkgx-tree-${ruleId}-${rule.pkgx_config.name}`;
-        if (rule.pkgx_config.use?.some(inc => matches(inc.name, search)) ||
-            rule.pkgx_config.mods?.some(mod => matches(mod.name, search))) {
+        if (rule.pkgx_config.use?.some(inc => matches(inc, search)) ||
+            rule.pkgx_config.mods?.some(mod => matches(mod, search))) {
           toOpen.add(pcId);
         }
       }
@@ -271,7 +275,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                         <span style={{ width: 25, flexShrink: 0 }} />
                       )}
                       <div style={{ flex: 1 }}>
-                        <Row name={rule.pattern} color={INITX_NODE_COLORS.initxRule}
+                        <Row needle={needle} name={rule.pattern} color={INITX_NODE_COLORS.initxRule}
                           indent={0} selected={isSelected(selected, 'initxRule', rule.pattern)}
                           onClick={sel('initxRule', rule as any, ruleId)}
                           chips={chips} t={t} />
@@ -282,7 +286,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                       <div style={{ borderLeft: `2px solid ${INITX_NODE_COLORS.initxRule}20`, marginLeft: 24 }}>
                         {/* Supervisors */}
                         {visibleTypes.initxSupervisor && rule.supervisor?.map(sv => (
-                          <Row key={sv.name} name={sv.name}
+                          <Row needle={needle} key={sv.name} name={sv.name}
                             color={sv.remove ? '#ef4444' : INITX_NODE_COLORS.initxSupervisor}
                             indent={1}
                             selected={isSelected(selected, 'initxSupervisor', sv.name)}
@@ -324,7 +328,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                                   <span style={{ width: 25, flexShrink: 0 }} />
                                 )}
                                 <div style={{ flex: 1 }}>
-                                  <Row name={pc.name} color={INITX_NODE_COLORS.pkgxConfig}
+                                  <Row needle={needle} name={pc.name} color={INITX_NODE_COLORS.pkgxConfig}
                                     indent={1}
                                     selected={isSelected(selected, 'pkgxConfig', pc.name)}
                                     onClick={sel('pkgxConfig', pc as any, pcId)}
@@ -336,7 +340,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                                 <div style={{ borderLeft: `2px solid ${INITX_NODE_COLORS.pkgxConfig}20`, marginLeft: 44 }}>
                                   {/* Includes */}
                                   {visibleTypes.initxInclude && pc.use?.map(inc => (
-                                    <Row key={inc.name} name={inc.name}
+                                    <Row needle={needle} key={inc.name} name={inc.name}
                                       color={INITX_NODE_COLORS.initxInclude} indent={0}
                                       selected={isSelected(selected, 'initxInclude', inc.name)}
                                       onClick={sel('initxInclude', inc as any, `inc-${inc.name}`)}
@@ -345,7 +349,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                                   ))}
                                   {/* Mods */}
                                   {visibleTypes.initxMod && pc.mods?.map(mod => (
-                                    <Row key={mod.name} name={mod.name}
+                                    <Row needle={needle} key={mod.name} name={mod.name}
                                       color={INITX_NODE_COLORS.initxMod} indent={0}
                                       selected={isSelected(selected, 'initxMod', mod.name)}
                                       onClick={sel('initxMod', mod as any, `mod-${mod.name}`)}
@@ -378,7 +382,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
           <div>
             {visibleSupervisors.length === 0 ? noMatch
               : visibleSupervisors.map(({ sv }) => (
-                <Row key={`${sv.hostPattern}-${sv.name}`} name={sv.name}
+                <Row needle={needle} key={`${sv.hostPattern}-${sv.name}`} name={sv.name}
                   color={sv.remove ? '#ef4444' : INITX_NODE_COLORS.initxSupervisor}
                   indent={0}
                   selected={isSelected(selected, 'initxSupervisor', sv.name)}
@@ -412,7 +416,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
                 if (pc.paths?.length) chips.push(`${pc.paths.length} path`);
                 if (pc.users?.length) chips.push(`${pc.users.length} user`);
                 return (
-                  <Row key={pc.name} name={pc.name}
+                  <Row needle={needle} key={pc.name} name={pc.name}
                     color={INITX_NODE_COLORS.pkgxConfig} indent={0}
                     selected={isSelected(selected, 'pkgxConfig', pc.name)}
                     onClick={() => onSelect(isSelected(selected, 'pkgxConfig', pc.name) ? null : { type: 'pkgxConfig', data: pc as any })}
@@ -434,7 +438,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
           <div>
             {visibleIncludes.length === 0 ? noMatch
               : visibleIncludes.map(inc => (
-                <Row key={inc.name} name={inc.name}
+                <Row needle={needle} key={inc.name} name={inc.name}
                   color={INITX_NODE_COLORS.initxInclude} indent={0}
                   selected={isSelected(selected, 'initxInclude', inc.name)}
                   onClick={() => onSelect(isSelected(selected, 'initxInclude', inc.name) ? null : { type: 'initxInclude', data: inc as any })}
@@ -456,7 +460,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
           <div>
             {visibleMods.length === 0 ? noMatch
               : visibleMods.map(mod => (
-                <Row key={mod.name} name={mod.name}
+                <Row needle={needle} key={mod.name} name={mod.name}
                   color={INITX_NODE_COLORS.initxMod} indent={0}
                   selected={isSelected(selected, 'initxMod', mod.name)}
                   onClick={() => onSelect(isSelected(selected, 'initxMod', mod.name) ? null : { type: 'initxMod', data: mod as any })}

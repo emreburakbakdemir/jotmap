@@ -1,5 +1,8 @@
 import { useState, useMemo } from 'react';
-import type { Topology, EmbeddedLoadBalancer } from '../types/topology';
+import type {
+  Topology, EmbeddedLoadBalancer, EmbeddedBackendService, EmbeddedInstanceGroup,
+} from '../types/topology';
+import { deepMatches, deepMatchesExcept, normalizeSearch } from '../utils/searchMatch';
 import type { VisibleTypes, VisibleStatuses } from './Sidebar';
 import type { SelectedResource, ResourceType } from './DetailPanel';
 import { ResourceRow } from './ResourceRow';
@@ -15,27 +18,34 @@ interface Props {
   onSelect: (resource: SelectedResource | null) => void;
 }
 
-function matches(name: string, search: string): boolean {
-  if (search.length <= 1) return true;
-  return name.toLowerCase().includes(search.toLowerCase());
+// Search runs over the whole resource, not just its name: a firewall rule
+// name, a network tag, an initx supervisor or an open port all surface the
+// resources carrying them. Single-character input is ignored as too broad.
+function needleOf(search: string): string {
+  const needle = normalizeSearch(search);
+  return needle.length <= 1 ? '' : needle;
+}
+
+function matches(resource: unknown, search: string): boolean {
+  return deepMatches(resource, needleOf(search));
+}
+
+function igMatchesSearch(ig: EmbeddedInstanceGroup, needle: string): boolean {
+  return deepMatchesExcept(ig, needle, ['instances'])
+    || ig.instances.some(vm => deepMatches(vm, needle));
+}
+
+function bsMatchesSearch(bs: EmbeddedBackendService, needle: string): boolean {
+  return deepMatchesExcept(bs, needle, ['backends', 'health_checks'])
+    || bs.health_checks.some(hc => deepMatches(hc, needle))
+    || bs.backends.some(({ group: ig }) => igMatchesSearch(ig, needle));
 }
 
 function lbMatchesSearch(lb: EmbeddedLoadBalancer, search: string): boolean {
-  if (search.length <= 1) return true;
-  if (matches(lb.name, search)) return true;
-  for (const bs of lb.backend_services) {
-    if (matches(bs.name, search)) return true;
-    for (const hc of bs.health_checks) {
-      if (matches(hc.name, search)) return true;
-    }
-    for (const { group: ig } of bs.backends) {
-      if (matches(ig.name, search)) return true;
-      for (const vm of ig.instances) {
-        if (matches(vm.name, search)) return true;
-      }
-    }
-  }
-  return false;
+  const needle = needleOf(search);
+  if (!needle) return true;
+  return deepMatchesExcept(lb, needle, ['backend_services'])
+    || lb.backend_services.some(bs => bsMatchesSearch(bs, needle));
 }
 
 function isSelected(selected: SelectedResource | null, type: string, id: string | number): boolean {
@@ -88,6 +98,7 @@ function toggleBtnStyle(color: string, borderColor: string): React.CSSProperties
 export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuses, selected, onSelect }: Props) {
   const { isDark } = useTheme();
   const t = isDark ? THEME.dark : THEME.light;
+  const needle = needleOf(search);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
 
@@ -122,29 +133,26 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
     () => topology.load_balancers.filter(lb => lbMatchesSearch(lb, search)),
     [topology, search]
   );
-  const visibleBs  = useMemo(() => topology.backend_services.filter(r => matches(r.name, search)), [topology, search]);
-  const visibleIg  = useMemo(() => topology.instance_groups.filter(r => matches(r.name, search)), [topology, search]);
+  const visibleBs  = useMemo(() => topology.backend_services.filter(r => matches(r, search)), [topology, search]);
+  const visibleIg  = useMemo(() => topology.instance_groups.filter(r => matches(r, search)), [topology, search]);
   const visibleVms = useMemo(() => topology.instances.filter(r =>
-    matches(r.name, search) && visibleStatuses[r.status as keyof VisibleStatuses] !== false
+    matches(r, search) && visibleStatuses[r.status as keyof VisibleStatuses] !== false
   ), [topology, search, visibleStatuses]);
-  const visibleHcs = useMemo(() => topology.health_checks.filter(r => matches(r.name, search)), [topology, search]);
-  const visibleFws = useMemo(() => (topology.firewalls ?? []).filter(r => matches(r.name, search)), [topology, search]);
+  const visibleHcs = useMemo(() => topology.health_checks.filter(r => matches(r, search)), [topology, search]);
+  const visibleFws = useMemo(() => (topology.firewalls ?? []).filter(r => matches(r, search)), [topology, search]);
 
   // Auto-expand matching paths in nested tree
   useMemo(() => {
-    if (search.length <= 1) return;
+    if (!needle) return;
     const toOpen = new Set<string>();
     for (const lb of visibleLbs) {
       toOpen.add(`lb-${lb.name}`);
       for (const bs of lb.backend_services) {
         const bsId = `bs-${lb.name}-${bs.name}`;
-        if (matches(bs.name, search)) toOpen.add(bsId);
-        for (const hc of bs.health_checks) {
-          if (matches(hc.name, search)) toOpen.add(bsId);
-        }
+        if (bsMatchesSearch(bs, needle)) toOpen.add(bsId);
         for (const { group: ig } of bs.backends) {
           const igId = `ig-${lb.name}-${bs.name}-${ig.name}`;
-          if (matches(ig.name, search) || ig.instances.some(vm => matches(vm.name, search))) {
+          if (igMatchesSearch(ig, needle)) {
             toOpen.add(bsId); toOpen.add(igId);
           }
         }
@@ -169,7 +177,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
           <div>
             {visibleFws.length === 0 ? noMatch
               : visibleFws.map(fw => (
-                <ResourceRow key={fw.id} type="firewall" data={fw as unknown as import('./DetailPanel').ResourceData}
+                <ResourceRow needle={needle} key={fw.id} type="firewall" data={fw as unknown as import('./DetailPanel').ResourceData}
                   selected={isSelected(selected, 'firewall', fw.id)}
                   onSelect={() => onSelect(isSelected(selected, 'firewall', fw.id) ? null : { type: 'firewall', data: fw as unknown as import('./DetailPanel').ResourceData })} />
               ))}
@@ -203,7 +211,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                         {lbOpen ? '▼' : '▶'}
                       </button>
                       <div style={{ flex: 1 }}>
-                        <ResourceRow type="lb" data={lb} indent={0}
+                        <ResourceRow needle={needle} type="lb" data={lb} indent={0}
                           selected={isSelected(selected, 'lb', lb.id)}
                           collapsedSummary={lbCollapsedSummary}
                           onSelect={sel('lb', lb, lbId)} />
@@ -226,7 +234,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                   {bsOpen ? '▼' : '▶'}
                                 </button>
                                 <div style={{ flex: 1 }}>
-                                  <ResourceRow type="backendService" data={bs} indent={1}
+                                  <ResourceRow needle={needle} type="backendService" data={bs} indent={1}
                                     selected={isSelected(selected, 'backendService', bs.id)}
                                     collapsedSummary={bsCollapsedSummary}
                                     onSelect={sel('backendService', bs, bsId, [lb.name])} />
@@ -251,7 +259,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                             {igOpen ? '▼' : '▶'}
                                           </button>
                                           <div style={{ flex: 1 }}>
-                                            <ResourceRow type="instanceGroup" data={ig} indent={2}
+                                            <ResourceRow needle={needle} type="instanceGroup" data={ig} indent={2}
                                               selected={isSelected(selected, 'instanceGroup', ig.id)}
                                               collapsedSummary={igCollapsedSummary}
                                               onSelect={sel('instanceGroup', ig, igId, [lb.name, bs.name])} />
@@ -262,7 +270,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                             {filteredVms.length === 0
                                               ? <div style={{ padding: '6px 16px 6px 76px', fontSize: 11, color: t.textMuted }}>No instances match status filter</div>
                                               : filteredVms.map(vm => (
-                                                <ResourceRow key={vm.id} type="instance" data={vm} indent={3}
+                                                <ResourceRow needle={needle} key={vm.id} type="instance" data={vm} indent={3}
                                                   selected={isSelected(selected, 'instance', vm.id)}
                                                   onSelect={() => onSelect(isSelected(selected, 'instance', vm.id) ? null : { type: 'instance', data: vm, breadcrumb: [lb.name, bs.name, ig.name] })} />
                                               ))}
@@ -272,7 +280,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                     );
                                   })}
                                   {bs.health_checks.map(hc => (
-                                    <ResourceRow key={hc.id} type="healthCheck" data={hc} indent={2}
+                                    <ResourceRow needle={needle} key={hc.id} type="healthCheck" data={hc} indent={2}
                                       selected={isSelected(selected, 'healthCheck', hc.id)}
                                       onSelect={() => onSelect(isSelected(selected, 'healthCheck', hc.id) ? null : { type: 'healthCheck', data: hc, breadcrumb: [lb.name, bs.name] })} />
                                   ))}
@@ -302,7 +310,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
           <div>
             {visibleBs.length === 0 ? noMatch
               : visibleBs.map(bs => (
-                <ResourceRow key={bs.id} type="backendService" data={bs}
+                <ResourceRow needle={needle} key={bs.id} type="backendService" data={bs}
                   selected={isSelected(selected, 'backendService', bs.id)}
                   onSelect={() => onSelect(isSelected(selected, 'backendService', bs.id) ? null : { type: 'backendService', data: bs })} />
               ))}
@@ -321,7 +329,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
           <div>
             {visibleIg.length === 0 ? noMatch
               : visibleIg.map(ig => (
-                <ResourceRow key={ig.id} type="instanceGroup" data={ig}
+                <ResourceRow needle={needle} key={ig.id} type="instanceGroup" data={ig}
                   selected={isSelected(selected, 'instanceGroup', ig.id)}
                   onSelect={() => onSelect(isSelected(selected, 'instanceGroup', ig.id) ? null : { type: 'instanceGroup', data: ig })} />
               ))}
@@ -340,7 +348,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
           <div>
             {visibleVms.length === 0 ? noMatch
               : visibleVms.map(vm => (
-                <ResourceRow key={vm.id} type="instance" data={vm}
+                <ResourceRow needle={needle} key={vm.id} type="instance" data={vm}
                   selected={isSelected(selected, 'instance', vm.id)}
                   onSelect={() => onSelect(isSelected(selected, 'instance', vm.id) ? null : { type: 'instance', data: vm })} />
               ))}
@@ -359,7 +367,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
           <div>
             {visibleHcs.length === 0 ? noMatch
               : visibleHcs.map(hc => (
-                <ResourceRow key={hc.id} type="healthCheck" data={hc}
+                <ResourceRow needle={needle} key={hc.id} type="healthCheck" data={hc}
                   selected={isSelected(selected, 'healthCheck', hc.id)}
                   onSelect={() => onSelect(isSelected(selected, 'healthCheck', hc.id) ? null : { type: 'healthCheck', data: hc })} />
               ))}

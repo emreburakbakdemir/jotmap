@@ -1,20 +1,18 @@
 import type { Node, Edge } from '@xyflow/react';
 import dagre from '@dagrejs/dagre';
-import type { Topology } from '../types/topology';
+import type {
+  Topology, Instance, HealthCheck, EmbeddedInstanceGroup, EmbeddedBackendService,
+} from '../types/topology';
 import type { VisibleTypes, VisibleStatuses } from '../components/Sidebar';
 import type { ResourceType } from '../components/DetailPanel';
 import { NODE_DIMENSIONS, DAGRE_CONFIG, EDGE_STYLES } from './constants';
+import { deepMatches, deepMatchesExcept, normalizeSearch } from './searchMatch';
 
 export interface BuildGraphOptions {
   topology: Topology;
   search: string;
   visibleTypes: VisibleTypes;
   visibleStatuses: VisibleStatuses;
-}
-
-function matches(name: string, search: string): boolean {
-  if (!search) return true;
-  return name.toLowerCase().includes(search.toLowerCase());
 }
 
 function makeEdge(
@@ -64,34 +62,33 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
     edges.push(makeEdge(source, target, type));
   }
 
+  // Search matches any field of a resource, including the ones nested inside
+  // it (an instance's firewall rules, its network tags, its initx run steps),
+  // so a rule name typed into the box surfaces every instance it governs.
+  const needle = normalizeSearch(search);
+  const vmMatches = (vm: Instance) => deepMatches(vm, needle);
+  const hcMatches = (hc: HealthCheck) => deepMatches(hc, needle);
+  const igMatches = (ig: EmbeddedInstanceGroup) =>
+    deepMatchesExcept(ig, needle, ['instances']) || ig.instances.some(vmMatches);
+  const bsMatches = (bs: EmbeddedBackendService) =>
+    deepMatchesExcept(bs, needle, ['backends', 'health_checks']) ||
+    bs.health_checks.some(hcMatches) ||
+    bs.backends.some(be => igMatches(be.group));
+
   for (const lb of topology.load_balancers) {
     if (!visibleTypes.lb) continue;
-    if (!matches(lb.name, search)) {
-      // Check if any descendant matches search
-      const hasMatchingDescendant = lb.backend_services.some(bs =>
-        matches(bs.name, search) ||
-        bs.health_checks.some(hc => matches(hc.name, search)) ||
-        bs.backends.some(be =>
-          matches(be.group.name, search) ||
-          be.group.instances.some(vm => matches(vm.name, search))
-        )
-      );
-      if (!hasMatchingDescendant) continue;
-    }
+    const lbSelfMatch = deepMatchesExcept(lb, needle, ['backend_services']);
+    if (!lbSelfMatch && !lb.backend_services.some(bsMatches)) continue;
 
     const lbId = `lb-${lb.name}`;
     addNode(lbId, 'lb', { ...lb });
 
     for (const bs of lb.backend_services) {
       if (!visibleTypes.backendService) continue;
-      if (search && !matches(bs.name, search) && !matches(lb.name, search)) {
-        const hasMatchingChild = bs.health_checks.some(hc => matches(hc.name, search)) ||
-          bs.backends.some(be =>
-            matches(be.group.name, search) ||
-            be.group.instances.some(vm => matches(vm.name, search))
-          );
-        if (!hasMatchingChild) continue;
-      }
+      // A resource stays visible when an ancestor matched (it is part of that
+      // match's context) or when it matches on its own account.
+      if (!lbSelfMatch && !bsMatches(bs)) continue;
+      const bsSelfMatch = lbSelfMatch || deepMatchesExcept(bs, needle, ['backends', 'health_checks']);
 
       const bsId = `bs-${bs.name}`;
       addNode(bsId, 'backendService', { ...bs });
@@ -100,7 +97,7 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
       // Health checks
       for (const hc of bs.health_checks) {
         if (!visibleTypes.healthCheck) continue;
-        if (search && !matches(hc.name, search) && !matches(bs.name, search) && !matches(lb.name, search)) continue;
+        if (!bsSelfMatch && !hcMatches(hc)) continue;
 
         const hcId = `hc-${hc.name}`;
         addNode(hcId, 'healthCheck', { ...hc });
@@ -111,10 +108,8 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
       for (const be of bs.backends) {
         const ig = be.group;
         if (!visibleTypes.instanceGroup) continue;
-        if (search && !matches(ig.name, search) && !matches(bs.name, search) && !matches(lb.name, search)) {
-          const hasMatchingVm = ig.instances.some(vm => matches(vm.name, search));
-          if (!hasMatchingVm) continue;
-        }
+        if (!bsSelfMatch && !igMatches(ig)) continue;
+        const igSelfMatch = bsSelfMatch || deepMatchesExcept(ig, needle, ['instances']);
 
         const igId = `ig-${ig.name}`;
         addNode(igId, 'instanceGroup', { ...ig });
@@ -124,7 +119,7 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
         for (const vm of ig.instances) {
           if (!visibleTypes.instance) continue;
           if (!visibleStatuses[vm.status as keyof typeof visibleStatuses]) continue;
-          if (search && !matches(vm.name, search) && !matches(ig.name, search) && !matches(bs.name, search) && !matches(lb.name, search)) continue;
+          if (!igSelfMatch && !vmMatches(vm)) continue;
 
           const vmId = `vm-${vm.name}`;
           addNode(vmId, 'instance', { ...vm });
