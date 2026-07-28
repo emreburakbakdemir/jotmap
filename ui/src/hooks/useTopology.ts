@@ -8,7 +8,10 @@ interface UseTopologyResult {
     refresh: () => void;
 }
 
-export function useTopology(_project: string): UseTopologyResult {
+// The server holds a single active topology (whatever was discovered last),
+// so there is nothing to key this on — the project it belongs to is read off
+// the response's own project_id.
+export function useTopology(): UseTopologyResult {
     const [topology, setTopology] = useState<Topology | null>(null);
     const [loading, setLoading]   = useState(true);
     const [error, setError]       = useState<string | null>(null);

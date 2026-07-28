@@ -219,16 +219,30 @@ func (s *Server) addHistory(topology *discovery.Topology) string {
 	return entry.ID
 }
 
-// historyList returns lightweight summaries for a project's retained
-// discoveries, most recent first.
+// historyList returns lightweight summaries of retained discoveries, most
+// recent first. An empty projectID means "every project", which lets the UI
+// browse snapshots across projects rather than only the last-discovered one.
 func (s *Server) historyList(projectID string) []historySummary {
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
 
-	entries := s.history[projectID]
-	summaries := make([]historySummary, 0, len(entries))
-	for i := len(entries) - 1; i >= 0; i-- {
-		e := entries[i]
+	var collected []historyEntry
+	if projectID != "" {
+		collected = append(collected, s.history[projectID]...)
+	} else {
+		for _, entries := range s.history {
+			collected = append(collected, entries...)
+		}
+	}
+
+	// Newest first. Across projects the per-project slices interleave, so
+	// sort explicitly rather than relying on each slice's own ordering.
+	sort.Slice(collected, func(i, j int) bool {
+		return collected[i].DiscoveredAt.After(collected[j].DiscoveredAt)
+	})
+
+	summaries := make([]historySummary, 0, len(collected))
+	for _, e := range collected {
 		summaries = append(summaries, historySummary{
 			ID:           e.ID,
 			ProjectID:    e.ProjectID,
@@ -238,15 +252,42 @@ func (s *Server) historyList(projectID string) []historySummary {
 	return summaries
 }
 
-// historyGet finds a retained topology snapshot by project and entry ID.
-// Returns nil once the entry has aged out past maxHistoryPerProject.
+// historyProjects lists every project with retained snapshots, alphabetically.
+func (s *Server) historyProjects() []string {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+
+	projects := make([]string, 0, len(s.history))
+	for projectID, entries := range s.history {
+		if len(entries) > 0 {
+			projects = append(projects, projectID)
+		}
+	}
+	sort.Strings(projects)
+	return projects
+}
+
+// historyGet finds a retained topology snapshot by entry ID. An empty
+// projectID searches every project, so the UI can load a snapshot chosen
+// from a cross-project listing without tracking which project it came from.
 func (s *Server) historyGet(projectID, id string) *discovery.Topology {
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
 
-	for _, e := range s.history[projectID] {
-		if e.ID == id {
-			return e.Topology
+	if projectID != "" {
+		for _, e := range s.history[projectID] {
+			if e.ID == id {
+				return e.Topology
+			}
+		}
+		return nil
+	}
+
+	for _, entries := range s.history {
+		for _, e := range entries {
+			if e.ID == id {
+				return e.Topology
+			}
 		}
 	}
 	return nil
@@ -265,6 +306,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/initx/status", s.handleInitxStatus)
 	mux.HandleFunc("POST /api/initx/configure", s.handleInitxConfigure)
 	mux.HandleFunc("GET /api/initx/topology", s.handleInitxTopology)
+	mux.HandleFunc("GET /api/topology/projects", s.handleTopologyProjects)
 	mux.HandleFunc("GET /api/topology/history", s.handleTopologyHistoryList)
 	mux.HandleFunc("GET /api/topology/history/{id}", s.handleTopologyHistoryGet)
 	mux.HandleFunc("POST /api/watch/start", s.handleWatchStart)
@@ -354,22 +396,27 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(topology)
 }
 
+// handleTopologyHistoryList returns retained snapshots. project_id is
+// optional: omitting it lists snapshots across every known project.
 func (s *Server) handleTopologyHistoryList(w http.ResponseWriter, r *http.Request) {
 	projectID := r.URL.Query().Get("project_id")
-	if projectID == "" {
-		http.Error(w, `{"error":"project_id query param required"}`, http.StatusBadRequest)
-		return
-	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(s.historyList(projectID))
 }
 
+// handleTopologyProjects lists every project that has retained snapshots, so
+// the UI can offer them independently of whichever project is loaded now.
+func (s *Server) handleTopologyProjects(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(s.historyProjects())
+}
+
 func (s *Server) handleTopologyHistoryGet(w http.ResponseWriter, r *http.Request) {
 	projectID := r.URL.Query().Get("project_id")
 	id := r.PathValue("id")
-	if projectID == "" || id == "" {
-		http.Error(w, `{"error":"project_id query param and id are required"}`, http.StatusBadRequest)
+	if id == "" {
+		http.Error(w, `{"error":"id is required"}`, http.StatusBadRequest)
 		return
 	}
 
