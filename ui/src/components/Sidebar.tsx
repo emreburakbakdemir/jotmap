@@ -289,12 +289,14 @@ export function Sidebar({
         {isGcp && topology ? (
           <>
             {[
-              { label: 'Firewalls',        count: topology.firewalls.length,        color: NODE_COLORS.firewall },
-              { label: 'Load Balancers',   count: topology.load_balancers.length,   color: NODE_COLORS.lb },
-              { label: 'Backend Services', count: topology.backend_services.length, color: NODE_COLORS.backendService },
-              { label: 'Instance Groups',  count: topology.instance_groups.length,  color: NODE_COLORS.instanceGroup },
-              { label: 'Instances',        count: topology.instances.length,        color: '#64748b' },
-              { label: 'Health Checks',    count: topology.health_checks.length,    color: NODE_COLORS.healthCheck },
+              // A project with nothing to report omits these lists entirely
+              // (the API sends null, not []), so every count is defaulted.
+              { label: 'Firewalls',        count: topology.firewalls?.length ?? 0,        color: NODE_COLORS.firewall },
+              { label: 'Load Balancers',   count: topology.load_balancers?.length ?? 0,   color: NODE_COLORS.lb },
+              { label: 'Backend Services', count: topology.backend_services?.length ?? 0, color: NODE_COLORS.backendService },
+              { label: 'Instance Groups',  count: topology.instance_groups?.length ?? 0,  color: NODE_COLORS.instanceGroup },
+              { label: 'Instances',        count: topology.instances?.length ?? 0,        color: '#64748b' },
+              { label: 'Health Checks',    count: topology.health_checks?.length ?? 0,    color: NODE_COLORS.healthCheck },
             ].map(item => (
               <div key={item.label} style={{
                 display: 'flex',

@@ -78,7 +78,23 @@ export default function App() {
   if (loading) return <LoadingSpinner />;
   if (dataSource === 'gcp' && gcpError) return <ErrorCard message={gcpError} onRetry={refreshTopology} />;
 
-  const noGcpData = dataSource === 'gcp' && !displayedGcpTopology?.load_balancers.length;
+  // A project is only empty when it turned up nothing at all. Keying this on
+  // load_balancers alone hid projects that have instances or firewalls but no
+  // LB in front of them. Every list is optional — the API omits empty ones.
+  const gcpResourceCount = displayedGcpTopology
+    ? (displayedGcpTopology.load_balancers?.length ?? 0)
+      + (displayedGcpTopology.backend_services?.length ?? 0)
+      + (displayedGcpTopology.instance_groups?.length ?? 0)
+      + (displayedGcpTopology.instances?.length ?? 0)
+      + (displayedGcpTopology.health_checks?.length ?? 0)
+      + (displayedGcpTopology.firewalls?.length ?? 0)
+    : 0;
+  const noGcpData = dataSource === 'gcp' && gcpResourceCount === 0;
+
+  // A discovery that ran and came back with nothing, as opposed to no
+  // discovery having happened yet — most often a mistyped project ID. The two
+  // want different advice, so the empty state distinguishes them.
+  const emptyDiscovery = noGcpData && !!displayedGcpTopology?.project_id;
   const noInitxData = dataSource === 'initx' && !initxTopology?.initx_rules.length;
 
   return (
@@ -123,10 +139,16 @@ export default function App() {
               background: t.bg,
             }}>
               <div style={{ fontSize: 32, opacity: 0.3 }}>⬡</div>
-              <div style={{ fontSize: 13, color: t.textSecond }}>No topology data available</div>
-              <div style={{ fontSize: 11 }}>
+              <div style={{ fontSize: 13, color: t.textSecond }}>
+                {dataSource === 'gcp' && emptyDiscovery
+                  ? `No resources found in "${displayedGcpTopology!.project_id}"`
+                  : 'No topology data available'}
+              </div>
+              <div style={{ fontSize: 11, textAlign: 'center', lineHeight: 1.6 }}>
                 {dataSource === 'gcp'
-                  ? 'Run discovery to fetch your GCP infrastructure'
+                  ? emptyDiscovery
+                    ? <>Discovery completed but returned nothing.<br />Check the project ID is spelled correctly and that you have access to it.</>
+                    : 'Run discovery to fetch your GCP infrastructure'
                   : initxConfigured
                     ? 'No initx rules found'
                     : 'No initx config path set yet'}
@@ -147,7 +169,7 @@ export default function App() {
                     fontWeight: 700,
                   }}
                 >
-                  ⬡ Run Discovery
+                  {emptyDiscovery ? '⬡ Try Another Project' : '⬡ Run Discovery'}
                 </button>
               )}
               {dataSource === 'initx' && !initxConfigured && (
