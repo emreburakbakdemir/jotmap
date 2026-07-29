@@ -30,11 +30,14 @@ export const NODE_COLORS = {
   firewall:       '#f43f5e',   // rose-500
 } as const;
 
-// VM status colors
+// VM status colors. Callers fall back to a neutral grey for anything absent
+// here, so an unlisted status renders plainly rather than breaking.
 export const STATUS_COLORS = {
   RUNNING:    '#22c55e',   // green-500
   STOPPED:    '#eab308',   // yellow-500
   TERMINATED: '#ef4444',   // red-500
+  SUSPENDED:  '#f97316',   // orange-500
+  SUSPENDING: '#fb923c',   // orange-400
 } as const;
 
 // Node background colors (light theme)
@@ -70,6 +73,11 @@ export const DAGRE_CONFIG = {
   nodesep: 50,
   ranksep: 120,
 } as const;
+
+// Status group headers above each block of unconnected instances
+export const STATUS_GROUP_HEADER_HEIGHT = 34;
+export const STATUS_GROUP_HEADER_GAP = 14;
+export const STATUS_GROUP_GAP = 70;
 
 // Edge styles by relationship type
 export const EDGE_STYLES = {

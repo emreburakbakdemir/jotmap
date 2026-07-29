@@ -3,9 +3,13 @@ import dagre from '@dagrejs/dagre';
 import type {
   Topology, Instance, HealthCheck, EmbeddedInstanceGroup, EmbeddedBackendService,
 } from '../types/topology';
-import type { VisibleTypes, VisibleStatuses } from '../components/Sidebar';
+import type { VisibleTypes } from '../components/Sidebar';
 import type { ResourceType } from '../components/DetailPanel';
-import { NODE_DIMENSIONS, DAGRE_CONFIG, EDGE_STYLES } from './constants';
+import { type VisibleStatuses, isStatusVisible } from './instanceStatus';
+import {
+  NODE_DIMENSIONS, DAGRE_CONFIG, EDGE_STYLES,
+  STATUS_GROUP_HEADER_HEIGHT, STATUS_GROUP_HEADER_GAP, STATUS_GROUP_GAP,
+} from './constants';
 import { deepMatches, deepMatchesExcept, normalizeSearch } from './searchMatch';
 
 export interface BuildGraphOptions {
@@ -13,7 +17,8 @@ export interface BuildGraphOptions {
   search: string;
   visibleTypes: VisibleTypes;
   visibleStatuses: VisibleStatuses;
-  unconnectedGridColumns?: number;
+  // 'auto' derives the column count from the connected graph's width.
+  unconnectedGridColumns?: number | 'auto';
 }
 
 function makeEdge(
@@ -35,9 +40,15 @@ function makeEdge(
   };
 }
 
-export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges: Edge[] } {
-  const { topology, search, visibleTypes, visibleStatuses, unconnectedGridColumns = 6 } = opts;
+export function buildGraphData(
+  opts: BuildGraphOptions,
+): { nodes: Node[]; edges: Edge[]; resolvedColumns: number } {
+  const { topology, search, visibleTypes, visibleStatuses, unconnectedGridColumns = 'auto' } = opts;
   const nodes: Node[] = [];
+  // Labels for the unconnected status blocks. Held apart from `nodes` so they
+  // never reach dagre or the component walk, then prepended on return so they
+  // paint behind the instance cards they sit above.
+  const headerNodes: Node[] = [];
   const edges: Edge[] = [];
   const seenNodes = new Set<string>();
   const seenEdges = new Set<string>();
@@ -119,7 +130,7 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
         // Instances
         for (const vm of ig.instances) {
           if (!visibleTypes.instance) continue;
-          if (!visibleStatuses[vm.status as keyof typeof visibleStatuses]) continue;
+          if (!isStatusVisible(vm.status, visibleStatuses)) continue;
           if (!igSelfMatch && !vmMatches(vm)) continue;
 
           const vmId = `vm-${vm.name}`;
@@ -137,7 +148,7 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
     for (const vm of topology.instances) {
       const vmId = `vm-${vm.name}`;
       if (seenNodes.has(vmId)) continue;
-      if (!visibleStatuses[vm.status as keyof typeof visibleStatuses]) continue;
+      if (!isStatusVisible(vm.status, visibleStatuses)) continue;
       if (!vmMatches(vm)) continue;
 
       addNode(vmId, 'instance', { ...vm, unconnected: true });
@@ -226,10 +237,8 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
 
   dagre.layout(g);
 
-  let maxInstanceTop = 0;
-  let maxInstanceRight = 0;
-  let hasConnectedInstance = false;
   let graphLeft = Infinity;
+  let graphRight = -Infinity;
   let graphBottom = -Infinity;
   for (const node of connectedNodes) {
     const pos = g.node(node.id);
@@ -238,47 +247,76 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
     const y = pos.y - dims.height / 2;
     node.position = { x, y };
     graphLeft = Math.min(graphLeft, x);
+    graphRight = Math.max(graphRight, x + dims.width);
     graphBottom = Math.max(graphBottom, y + dims.height);
-    if (node.type === 'instance') {
-      hasConnectedInstance = true;
-      maxInstanceTop = Math.max(maxInstanceTop, y);
-      maxInstanceRight = Math.max(maxInstanceRight, x + dims.width);
-    }
   }
 
-  // Place unconnected instances beside the connected instances, on the same
-  // row, wrapping into further rows below as needed. When the connected graph
-  // has no instances to sit beside (a load balancer whose backend service has
-  // no backends, say) the grid goes underneath the whole graph instead —
-  // anchoring it at the origin would drop it on top of the upper tiers.
+  // Columns actually used, so the UI can show what 'auto' worked out to.
+  let resolvedColumns = 0;
+
+  // Unconnected instances sit below the connected graph, split into one block
+  // per status. A single flat grid of a few hundred VMs is a wall; grouping by
+  // status turns it into a handful of labelled clusters that can be scanned.
   if (unconnectedIds.size > 0) {
     const dims = NODE_DIMENSIONS.instance;
+    const stepX = dims.width + DAGRE_CONFIG.nodesep;
+    const stepY = dims.height + DAGRE_CONFIG.nodesep;
     const hasConnectedGraph = connectedNodes.length > 0;
-    let rowStartX = 0;
-    let rowY = 0;
-    if (hasConnectedInstance) {
-      rowStartX = maxInstanceRight + DAGRE_CONFIG.nodesep;
-      rowY = maxInstanceTop;
-    } else if (hasConnectedGraph) {
-      rowStartX = graphLeft;
-      rowY = graphBottom + DAGRE_CONFIG.ranksep;
-    }
-    const maxPerRow = Math.max(1, unconnectedGridColumns);
-    let cursorX = rowStartX;
-    let cursorY = rowY;
-    let countInRow = 0;
+
+    // A roughly square block scans better than a long row or a long column,
+    // but it must not end up narrower than the graph it sits under, or a wide
+    // tree leaves the block as a skinny stack in its corner. The graph's width
+    // is therefore a floor only, never a target: widening to match it is an
+    // improvement, while narrowing to match a lone LB chain would force a
+    // 1-wide column.
+    const squarish = Math.ceil(Math.sqrt(unconnectedIds.size));
+    const graphColumns = hasConnectedGraph && graphRight > graphLeft
+      ? Math.round((graphRight - graphLeft) / stepX)
+      : 0;
+    const autoColumns = Math.max(1, squarish, graphColumns);
+    const maxPerRow = unconnectedGridColumns === 'auto'
+      ? Math.min(autoColumns, unconnectedIds.size)
+      : Math.max(1, unconnectedGridColumns);
+    resolvedColumns = maxPerRow;
+
+    const originX = hasConnectedGraph ? graphLeft : 0;
+    const originY = hasConnectedGraph ? graphBottom + DAGRE_CONFIG.ranksep : 0;
+
+    // Group in first-seen order, which follows the topology's own instance
+    // order rather than an arbitrary sort.
+    const byStatus = new Map<string, Node[]>();
     for (const node of nodes) {
       if (!unconnectedIds.has(node.id)) continue;
-      if (countInRow >= maxPerRow) {
-        cursorX = rowStartX;
-        cursorY += dims.height + DAGRE_CONFIG.nodesep;
-        countInRow = 0;
-      }
-      node.position = { x: cursorX, y: cursorY };
-      cursorX += dims.width + DAGRE_CONFIG.nodesep;
-      countInRow += 1;
+      const status = String(node.data.status ?? 'UNKNOWN');
+      const bucket = byStatus.get(status);
+      if (bucket) bucket.push(node);
+      else byStatus.set(status, [node]);
+    }
+
+    let cursorY = originY;
+    for (const [status, members] of byStatus) {
+      headerNodes.push({
+        id: `status-header-${status}`,
+        type: 'statusGroup',
+        position: { x: originX, y: cursorY },
+        data: { status, count: members.length, resourceType: 'statusGroup' },
+        width: Math.min(members.length, maxPerRow) * stepX - DAGRE_CONFIG.nodesep,
+        height: STATUS_GROUP_HEADER_HEIGHT,
+        draggable: false,
+        selectable: false,
+      });
+      cursorY += STATUS_GROUP_HEADER_HEIGHT + STATUS_GROUP_HEADER_GAP;
+
+      members.forEach((node, index) => {
+        const column = index % maxPerRow;
+        const row = Math.floor(index / maxPerRow);
+        node.position = { x: originX + column * stepX, y: cursorY + row * stepY };
+      });
+
+      const rows = Math.ceil(members.length / maxPerRow);
+      cursorY += rows * stepY + STATUS_GROUP_GAP;
     }
   }
 
-  return { nodes, edges };
+  return { nodes: [...headerNodes, ...nodes], edges, resolvedColumns };
 }

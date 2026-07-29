@@ -4,6 +4,9 @@ import type { DataSource } from '../App';
 import type { InitxVisibleTypes } from '../hooks/useInitxFilters';
 import type { UseTopologyHistoryResult } from '../hooks/useTopologyHistory';
 import { NODE_COLORS, STATUS_COLORS, INITX_NODE_COLORS, THEME } from '../utils/constants';
+import {
+  type VisibleStatuses, countByStatus, statusFilterOrder, formatStatusLabel,
+} from '../utils/instanceStatus';
 import { useTheme } from '../utils/theme';
 
 function formatHistoryTimestamp(iso: string): string {
@@ -22,11 +25,7 @@ export interface VisibleTypes {
   healthCheck: boolean;
 }
 
-export interface VisibleStatuses {
-  RUNNING: boolean;
-  STOPPED: boolean;
-  TERMINATED: boolean;
-}
+export type { VisibleStatuses } from '../utils/instanceStatus';
 
 interface Props {
   dataSource:                   DataSource;
@@ -62,12 +61,6 @@ const INITX_TYPE_FILTER_ITEMS: { key: keyof InitxVisibleTypes; label: string; co
   { key: 'initxMod',        label: 'Mods',         color: INITX_NODE_COLORS.initxMod },
 ];
 
-const STATUS_FILTER_ITEMS: { key: keyof VisibleStatuses; label: string; color: string }[] = [
-  { key: 'RUNNING',    label: 'Running',    color: STATUS_COLORS.RUNNING },
-  { key: 'STOPPED',    label: 'Stopped',    color: STATUS_COLORS.STOPPED },
-  { key: 'TERMINATED', label: 'Terminated', color: STATUS_COLORS.TERMINATED },
-];
-
 export function Sidebar({
   dataSource,
   onDataSourceChange,
@@ -88,6 +81,9 @@ export function Sidebar({
   const t = isDark ? THEME.dark : THEME.light;
 
   const isGcp = dataSource === 'gcp';
+
+  const statusCounts = countByStatus(topology);
+  const statusOrder = statusFilterOrder(statusCounts);
 
   return (
     <div style={{
@@ -377,22 +373,73 @@ export function Sidebar({
         </div>
         {isGcp ? (
           TYPE_FILTER_ITEMS.map(item => (
-            <label key={item.key} style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '3px 0',
-              cursor: 'pointer',
-              color: visibleTypes[item.key] ? t.textSecond : t.textMuted,
-            }}>
-              <input
-                type="checkbox"
-                checked={visibleTypes[item.key]}
-                onChange={() => onVisibleTypesChange({ ...visibleTypes, [item.key]: !visibleTypes[item.key] })}
-                style={{ accentColor: item.color }}
-              />
-              <span style={{ color: visibleTypes[item.key] ? item.color : t.textMuted }}>{item.label}</span>
-            </label>
+            <div key={item.key}>
+              <label style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '3px 0',
+                cursor: 'pointer',
+                color: visibleTypes[item.key] ? t.textSecond : t.textMuted,
+              }}>
+                <input
+                  type="checkbox"
+                  checked={visibleTypes[item.key]}
+                  onChange={() => onVisibleTypesChange({ ...visibleTypes, [item.key]: !visibleTypes[item.key] })}
+                  style={{ accentColor: item.color }}
+                />
+                <span style={{ color: visibleTypes[item.key] ? item.color : t.textMuted }}>{item.label}</span>
+              </label>
+
+              {/* Status breakdown nests under Instances: it only narrows which
+                  instances show, so it is meaningless with instances hidden and
+                  disabled along with any status the project has none of. */}
+              {item.key === 'instance' && statusOrder.map(status => {
+                const count = statusCounts[status] ?? 0;
+                const color = STATUS_COLORS[status as keyof typeof STATUS_COLORS] ?? '#94a3b8';
+                const disabled = !visibleTypes.instance || count === 0;
+                const checked = visibleStatuses[status] !== false;
+                return (
+                  <label key={status} style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '2px 0 2px 24px',
+                    cursor: disabled ? 'default' : 'pointer',
+                    opacity: disabled ? 0.4 : 1,
+                    color: checked ? t.textSecond : t.textMuted,
+                  }}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={disabled}
+                      onChange={() => onVisibleStatusesChange({ ...visibleStatuses, [status]: !checked })}
+                      style={{ accentColor: color }}
+                    />
+                    <span style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: color,
+                      display: 'inline-block',
+                      flexShrink: 0,
+                    }} />
+                    <span style={{ fontSize: 12 }}>{formatStatusLabel(status)}</span>
+                    <span style={{
+                      marginLeft: 'auto',
+                      color: count === 0 ? t.textMuted : color,
+                      fontWeight: 600,
+                      background: count === 0 ? 'none' : `${color}15`,
+                      padding: '1px 8px',
+                      borderRadius: 10,
+                      fontSize: 11,
+                    }}>
+                      {count}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
           ))
         ) : (
           INITX_TYPE_FILTER_ITEMS.map(item => (
@@ -416,39 +463,6 @@ export function Sidebar({
         )}
       </div>
 
-      {/* VM Status Filters (GCP only) */}
-      {isGcp && (
-        <div style={{ padding: '12px 16px' }}>
-          <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
-            VM Status
-          </div>
-          {STATUS_FILTER_ITEMS.map(item => (
-            <label key={item.key} style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '3px 0',
-              cursor: 'pointer',
-              color: visibleStatuses[item.key] ? t.textSecond : t.textMuted,
-            }}>
-              <input
-                type="checkbox"
-                checked={visibleStatuses[item.key]}
-                onChange={() => onVisibleStatusesChange({ ...visibleStatuses, [item.key]: !visibleStatuses[item.key] })}
-                style={{ accentColor: item.color }}
-              />
-              <span style={{
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                background: item.color,
-                display: 'inline-block',
-              }} />
-              <span>{item.label}</span>
-            </label>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

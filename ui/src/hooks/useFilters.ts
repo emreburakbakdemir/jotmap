@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { VisibleTypes, VisibleStatuses } from '../components/Sidebar';
+import type { VisibleTypes } from '../components/Sidebar';
+import type { VisibleStatuses } from '../utils/instanceStatus';
 
 export function useFilters() {
   const [search, setSearch] = useState('');
@@ -11,12 +12,10 @@ export function useFilters() {
     instance: true,
     healthCheck: true,
   });
-  const [visibleStatuses, setVisibleStatuses] = useState<VisibleStatuses>({
-    RUNNING: true,
-    STOPPED: true,
-    TERMINATED: true,
-  });
-  const [unconnectedGridColumns, setUnconnectedGridColumns] = useState(6);
+  // Only statuses the user has explicitly switched off are recorded; every
+  // other status, known or not, stays visible by omission.
+  const [visibleStatuses, setVisibleStatuses] = useState<VisibleStatuses>({});
+  const [unconnectedGridColumns, setUnconnectedGridColumns] = useState<number | 'auto'>('auto');
 
   function resetFilters() {
     setSearch('');
@@ -24,8 +23,8 @@ export function useFilters() {
       firewall: true, lb: true, backendService: true, instanceGroup: true,
       instance: true, healthCheck: true,
     });
-    setVisibleStatuses({ RUNNING: true, STOPPED: true, TERMINATED: true });
-    setUnconnectedGridColumns(6);
+    setVisibleStatuses({});
+    setUnconnectedGridColumns('auto');
   }
 
   return {

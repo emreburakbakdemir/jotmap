@@ -21,6 +21,7 @@ import { BackendServiceNode } from './nodes/BackendServiceNode';
 import { InstanceGroupNode } from './nodes/InstanceGroupNode';
 import { InstanceNode } from './nodes/InstanceNode';
 import { HealthCheckNode } from './nodes/HealthCheckNode';
+import { StatusGroupNode } from './nodes/StatusGroupNode';
 
 const nodeTypes = {
   lb: LBNode,
@@ -28,6 +29,7 @@ const nodeTypes = {
   instanceGroup: InstanceGroupNode,
   instance: InstanceNode,
   healthCheck: HealthCheckNode,
+  statusGroup: StatusGroupNode,
 };
 
 interface Props {
@@ -35,8 +37,8 @@ interface Props {
   search: string;
   visibleTypes: VisibleTypes;
   visibleStatuses: VisibleStatuses;
-  unconnectedGridColumns: number;
-  onUnconnectedGridColumnsChange: (columns: number) => void;
+  unconnectedGridColumns: number | 'auto';
+  onUnconnectedGridColumnsChange: (columns: number | 'auto') => void;
   selected: SelectedResource | null;
   onSelect: (resource: SelectedResource | null) => void;
 }
@@ -45,7 +47,7 @@ function GraphViewInner({ topology, search, visibleTypes, visibleStatuses, uncon
   const { isDark } = useTheme();
   const t = isDark ? THEME.dark : THEME.light;
 
-  const { nodes: rawNodes, edges } = useMemo(
+  const { nodes: rawNodes, edges, resolvedColumns } = useMemo(
     () => buildGraphData({ topology, search, visibleTypes, visibleStatuses, unconnectedGridColumns }),
     [topology, search, visibleTypes, visibleStatuses, unconnectedGridColumns],
   );
@@ -69,6 +71,8 @@ function GraphViewInner({ topology, search, visibleTypes, visibleStatuses, uncon
   );
 
   const handleNodeClick = useCallback((_: React.MouseEvent, node: Node) => {
+    // Status headers are labels, not resources — clicking one selects nothing.
+    if (node.type === 'statusGroup') return;
     const resourceType = node.data.resourceType as ResourceType;
     onSelect({ type: resourceType, data: node.data as any });
   }, [onSelect]);
@@ -105,13 +109,24 @@ function GraphViewInner({ topology, search, visibleTypes, visibleStatuses, uncon
               <div style={{ color: t.textMuted, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
                 Unconnected Instances
               </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={unconnectedGridColumns === 'auto'}
+                  onChange={e => onUnconnectedGridColumnsChange(
+                    e.target.checked ? 'auto' : Math.max(1, resolvedColumns),
+                  )}
+                />
+                <span>Auto fit width</span>
+              </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span>Per row</span>
                 <input
                   type="number"
                   min={1}
                   max={50}
-                  value={unconnectedGridColumns}
+                  disabled={unconnectedGridColumns === 'auto'}
+                  value={unconnectedGridColumns === 'auto' ? resolvedColumns : unconnectedGridColumns}
                   onChange={e => {
                     const value = parseInt(e.target.value, 10);
                     if (!Number.isNaN(value)) onUnconnectedGridColumnsChange(Math.min(50, Math.max(1, value)));
@@ -125,6 +140,7 @@ function GraphViewInner({ topology, search, visibleTypes, visibleStatuses, uncon
                     borderRadius: 4,
                     background: t.inputBg,
                     color: t.inputText,
+                    opacity: unconnectedGridColumns === 'auto' ? 0.5 : 1,
                   }}
                 />
                 <span style={{ color: t.textMuted }}>of {unconnectedCount}</span>

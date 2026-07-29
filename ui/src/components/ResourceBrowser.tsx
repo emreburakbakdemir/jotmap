@@ -3,7 +3,8 @@ import type {
   Topology, EmbeddedLoadBalancer, EmbeddedBackendService, EmbeddedInstanceGroup,
 } from '../types/topology';
 import { deepMatches, deepMatchesExcept, normalizeSearch } from '../utils/searchMatch';
-import type { VisibleTypes, VisibleStatuses } from './Sidebar';
+import type { VisibleTypes } from './Sidebar';
+import { type VisibleStatuses, isStatusVisible } from '../utils/instanceStatus';
 import type { SelectedResource, ResourceType } from './DetailPanel';
 import { ResourceRow } from './ResourceRow';
 import { NODE_COLORS, THEME } from '../utils/constants';
@@ -136,7 +137,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
   const visibleBs  = useMemo(() => topology.backend_services.filter(r => matches(r, search)), [topology, search]);
   const visibleIg  = useMemo(() => topology.instance_groups.filter(r => matches(r, search)), [topology, search]);
   const visibleVms = useMemo(() => topology.instances.filter(r =>
-    matches(r, search) && visibleStatuses[r.status as keyof VisibleStatuses] !== false
+    matches(r, search) && isStatusVisible(r.status, visibleStatuses)
   ), [topology, search, visibleStatuses]);
   const visibleHcs = useMemo(() => topology.health_checks.filter(r => matches(r, search)), [topology, search]);
   const visibleFws = useMemo(() => (topology.firewalls ?? []).filter(r => matches(r, search)), [topology, search]);
@@ -247,7 +248,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
                                     const igId = `ig-${lb.name}-${bs.name}-${ig.name}`;
                                     const igOpen = isOpen(igId);
                                     const filteredVms = ig.instances.filter(
-                                      vm => visibleStatuses[vm.status as keyof VisibleStatuses] !== false
+                                      vm => isStatusVisible(vm.status, visibleStatuses)
                                     );
                                     const igCollapsedSummary = !igOpen
                                       ? `${ig.instances.length} instance${ig.instances.length !== 1 ? 's' : ''}`
