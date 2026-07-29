@@ -229,12 +229,16 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
   let maxInstanceTop = 0;
   let maxInstanceRight = 0;
   let hasConnectedInstance = false;
+  let graphLeft = Infinity;
+  let graphBottom = -Infinity;
   for (const node of connectedNodes) {
     const pos = g.node(node.id);
     const dims = NODE_DIMENSIONS[node.type as keyof typeof NODE_DIMENSIONS];
     const x = pos.x - dims.width / 2;
     const y = pos.y - dims.height / 2;
     node.position = { x, y };
+    graphLeft = Math.min(graphLeft, x);
+    graphBottom = Math.max(graphBottom, y + dims.height);
     if (node.type === 'instance') {
       hasConnectedInstance = true;
       maxInstanceTop = Math.max(maxInstanceTop, y);
@@ -242,12 +246,23 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
     }
   }
 
-  // Place unconnected instances beside the connected instances, on the
-  // same row, wrapping into further rows below as needed.
+  // Place unconnected instances beside the connected instances, on the same
+  // row, wrapping into further rows below as needed. When the connected graph
+  // has no instances to sit beside (a load balancer whose backend service has
+  // no backends, say) the grid goes underneath the whole graph instead —
+  // anchoring it at the origin would drop it on top of the upper tiers.
   if (unconnectedIds.size > 0) {
     const dims = NODE_DIMENSIONS.instance;
-    const rowY = hasConnectedInstance ? maxInstanceTop : 0;
-    const rowStartX = hasConnectedInstance ? maxInstanceRight + DAGRE_CONFIG.nodesep : 0;
+    const hasConnectedGraph = connectedNodes.length > 0;
+    let rowStartX = 0;
+    let rowY = 0;
+    if (hasConnectedInstance) {
+      rowStartX = maxInstanceRight + DAGRE_CONFIG.nodesep;
+      rowY = maxInstanceTop;
+    } else if (hasConnectedGraph) {
+      rowStartX = graphLeft;
+      rowY = graphBottom + DAGRE_CONFIG.ranksep;
+    }
     const maxPerRow = Math.max(1, unconnectedGridColumns);
     let cursorX = rowStartX;
     let cursorY = rowY;
@@ -255,7 +270,7 @@ export function buildGraphData(opts: BuildGraphOptions): { nodes: Node[]; edges:
     for (const node of nodes) {
       if (!unconnectedIds.has(node.id)) continue;
       if (countInRow >= maxPerRow) {
-        cursorX = hasConnectedInstance ? maxInstanceRight + DAGRE_CONFIG.nodesep : 0;
+        cursorX = rowStartX;
         cursorY += dims.height + DAGRE_CONFIG.nodesep;
         countInRow = 0;
       }
