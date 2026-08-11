@@ -7,6 +7,7 @@ import { NODE_COLORS, STATUS_COLORS, INITX_NODE_COLORS, THEME } from '../utils/c
 import {
   type VisibleStatuses, countByStatus, statusFilterOrder, formatStatusLabel,
 } from '../utils/instanceStatus';
+import { countByType, countByInitxType } from '../utils/resourceTypes';
 import { useTheme } from '../utils/theme';
 
 function formatHistoryTimestamp(iso: string): string {
@@ -44,6 +45,9 @@ interface Props {
   history:                      UseTopologyHistoryResult;
 }
 
+// Each row is both an inventory count and a visibility toggle. Counts come
+// from the shared helpers so the list/graph views apply the same notion of
+// "this type is empty" that the sidebar draws.
 const TYPE_FILTER_ITEMS: { key: keyof VisibleTypes; label: string; color: string }[] = [
   { key: 'firewall',       label: 'Firewalls',        color: NODE_COLORS.firewall },
   { key: 'lb',             label: 'Load Balancers',   color: NODE_COLORS.lb },
@@ -84,6 +88,13 @@ export function Sidebar({
 
   const statusCounts = countByStatus(topology);
   const statusOrder = statusFilterOrder(statusCounts);
+
+  // Counts drive both the inventory badges and which rows dim. Before any
+  // discovery there is no topology, so nothing is treated as empty and every
+  // toggle stays usable — a filter set survives into the next discovery.
+  const typeCounts = countByType(topology);
+  const initxTypeCounts = countByInitxType(initxTopology);
+  const hasCounts = isGcp ? topology !== null : initxTopology !== null;
 
   return (
     <div style={{
@@ -269,96 +280,24 @@ export function Sidebar({
         />
       </div>
 
-      {/* Inventory */}
-      <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
-        <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
-          {isGcp ? 'Project Inventory' : 'initx Inventory'}
-        </div>
-        {isGcp && topology?.discovered_at && new Date(topology.discovered_at).getFullYear() > 1970 && (
-          <div style={{ color: t.textMuted, fontSize: 11, marginBottom: 8 }}>
-            Discovered {new Date(topology.discovered_at).toLocaleString(undefined, {
-              year: 'numeric', month: 'short', day: 'numeric',
-              hour: '2-digit', minute: '2-digit', hour12: false,
-            })}
-          </div>
-        )}
-        {isGcp && topology ? (
-          <>
-            {[
-              // A project with nothing to report omits these lists entirely
-              // (the API sends null, not []), so every count is defaulted.
-              { label: 'Firewalls',        count: topology.firewalls?.length ?? 0,        color: NODE_COLORS.firewall },
-              { label: 'Load Balancers',   count: topology.load_balancers?.length ?? 0,   color: NODE_COLORS.lb },
-              { label: 'Backend Services', count: topology.backend_services?.length ?? 0, color: NODE_COLORS.backendService },
-              { label: 'Instance Groups',  count: topology.instance_groups?.length ?? 0,  color: NODE_COLORS.instanceGroup },
-              { label: 'Instances',        count: topology.instances?.length ?? 0,        color: '#64748b' },
-              { label: 'Health Checks',    count: topology.health_checks?.length ?? 0,    color: NODE_COLORS.healthCheck },
-            ].map(item => (
-              <div key={item.label} style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '4px 0',
-              }}>
-                <span style={{ color: t.textSecond }}>{item.label}</span>
-                <span style={{
-                  color: item.color,
-                  fontWeight: 600,
-                  background: `${item.color}15`,
-                  padding: '1px 8px',
-                  borderRadius: 10,
-                  fontSize: 11,
-                }}>
-                  {item.count}
-                </span>
-              </div>
-            ))}
-          </>
-        ) : !isGcp && initxTopology ? (
-          <>
-            {[
-              { label: 'Initx Rules',  count: initxTopology.initx_rules.length,  color: INITX_NODE_COLORS.initxRule },
-              { label: 'Supervisors',  count: initxTopology.initx_rules.reduce((sum, r) => sum + (r.supervisor?.length ?? 0), 0), color: INITX_NODE_COLORS.initxSupervisor },
-              { label: 'Pkgx Configs', count: initxTopology.pkgx_configs.length, color: INITX_NODE_COLORS.pkgxConfig },
-              { label: 'Includes',     count: initxTopology.includes.length,    color: INITX_NODE_COLORS.initxInclude },
-              { label: 'Mods',         count: initxTopology.pkgx_configs.reduce((sum, pc) => sum + (pc.mods?.length ?? 0), 0), color: INITX_NODE_COLORS.initxMod },
-            ].map(item => (
-              <div key={item.label} style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '4px 0',
-              }}>
-                <span style={{ color: t.textSecond }}>{item.label}</span>
-                <span style={{
-                  color: item.color,
-                  fontWeight: 600,
-                  background: `${item.color}15`,
-                  padding: '1px 8px',
-                  borderRadius: 10,
-                  fontSize: 11,
-                }}>
-                  {item.count}
-                </span>
-              </div>
-            ))}
-          </>
-        ) : null}
-      </div>
-
-      {/* Resource Type Filters */}
+      {/* Inventory — resource types double as the visibility filters, so the
+          count and its checkbox are one row rather than two mirrored lists. */}
       <div style={{ padding: '12px 16px', borderBottom: isGcp ? `1px solid ${t.border}` : 'none' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Show Resource Types
+            {isGcp ? 'Project Inventory' : 'initx Inventory'}
           </div>
           {isGcp && (() => {
-            const allOn = TYPE_FILTER_ITEMS.every(i => visibleTypes[i.key]);
+            // Judged only on types the project actually has, since empty ones
+            // render blank and disabled — counting them would let the label say
+            // "deselect all" while every tickable box is already blank.
+            const togglable = TYPE_FILTER_ITEMS.filter(i => !hasCounts || typeCounts[i.key] > 0);
+            const allOn = togglable.length > 0 && togglable.every(i => visibleTypes[i.key]);
             return (
               <button
                 onClick={() => {
-                  const next = {} as VisibleTypes;
-                  TYPE_FILTER_ITEMS.forEach(i => { next[i.key] = !allOn; });
+                  const next = { ...visibleTypes };
+                  togglable.forEach(i => { next[i.key] = !allOn; });
                   onVisibleTypesChange(next);
                 }}
                 style={{
@@ -371,24 +310,57 @@ export function Sidebar({
             );
           })()}
         </div>
+        {isGcp && topology?.discovered_at && new Date(topology.discovered_at).getFullYear() > 1970 && (
+          <div style={{ color: t.textMuted, fontSize: 11, marginBottom: 8 }}>
+            Discovered {new Date(topology.discovered_at).toLocaleString(undefined, {
+              year: 'numeric', month: 'short', day: 'numeric',
+              hour: '2-digit', minute: '2-digit', hour12: false,
+            })}
+          </div>
+        )}
         {isGcp ? (
-          TYPE_FILTER_ITEMS.map(item => (
+          TYPE_FILTER_ITEMS.map(item => {
+            const count = hasCounts ? typeCounts[item.key] : null;
+            // A type the project has none of is dimmed and its toggle disabled:
+            // there is nothing for it to show or hide, matching how the nested
+            // status rows treat a status with no instances.
+            const empty = count === 0;
+            return (
             <div key={item.key}>
               <label style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
                 padding: '3px 0',
-                cursor: 'pointer',
+                cursor: empty ? 'default' : 'pointer',
+                opacity: empty ? 0.4 : 1,
                 color: visibleTypes[item.key] ? t.textSecond : t.textMuted,
               }}>
                 <input
                   type="checkbox"
-                  checked={visibleTypes[item.key]}
+                  // An empty type shows blank regardless of its stored flag:
+                  // there is nothing to show, so a tick would imply otherwise.
+                  // The flag itself is left alone, so the row returns to its
+                  // previous state if a later discovery finds resources.
+                  checked={!empty && visibleTypes[item.key]}
+                  disabled={empty}
                   onChange={() => onVisibleTypesChange({ ...visibleTypes, [item.key]: !visibleTypes[item.key] })}
                   style={{ accentColor: item.color }}
                 />
                 <span style={{ color: visibleTypes[item.key] ? item.color : t.textMuted }}>{item.label}</span>
+                {count !== null && (
+                  <span style={{
+                    marginLeft: 'auto',
+                    color: count === 0 ? t.textMuted : item.color,
+                    fontWeight: 600,
+                    background: count === 0 ? 'none' : `${item.color}15`,
+                    padding: '1px 8px',
+                    borderRadius: 10,
+                    fontSize: 11,
+                  }}>
+                    {count}
+                  </span>
+                )}
               </label>
 
               {/* Status breakdown nests under Instances: it only narrows which
@@ -411,7 +383,11 @@ export function Sidebar({
                   }}>
                     <input
                       type="checkbox"
-                      checked={checked}
+                      // Blank when the project has none of this status, for the
+                      // same reason as the type rows above. Being dimmed merely
+                      // because instances are hidden keeps its tick, so the
+                      // selection is still legible when instances come back.
+                      checked={count > 0 && checked}
                       disabled={disabled}
                       onChange={() => onVisibleStatusesChange({ ...visibleStatuses, [status]: !checked })}
                       style={{ accentColor: color }}
@@ -440,26 +416,46 @@ export function Sidebar({
                 );
               })}
             </div>
-          ))
+            );
+          })
         ) : (
-          INITX_TYPE_FILTER_ITEMS.map(item => (
+          INITX_TYPE_FILTER_ITEMS.map(item => {
+            const count = hasCounts ? initxTypeCounts[item.key] : null;
+            const empty = count === 0;
+            return (
             <label key={item.key} style={{
               display: 'flex',
               alignItems: 'center',
               gap: 8,
               padding: '3px 0',
-              cursor: 'pointer',
+              cursor: empty ? 'default' : 'pointer',
+              opacity: empty ? 0.4 : 1,
               color: initxVisibleTypes[item.key] ? t.textSecond : t.textMuted,
             }}>
               <input
                 type="checkbox"
-                checked={initxVisibleTypes[item.key]}
+                checked={!empty && initxVisibleTypes[item.key]}
+                disabled={empty}
                 onChange={() => onInitxVisibleTypesChange({ ...initxVisibleTypes, [item.key]: !initxVisibleTypes[item.key] })}
                 style={{ accentColor: item.color }}
               />
               <span style={{ color: initxVisibleTypes[item.key] ? item.color : t.textMuted }}>{item.label}</span>
+              {count !== null && (
+                <span style={{
+                  marginLeft: 'auto',
+                  color: count === 0 ? t.textMuted : item.color,
+                  fontWeight: 600,
+                  background: count === 0 ? 'none' : `${item.color}15`,
+                  padding: '1px 8px',
+                  borderRadius: 10,
+                  fontSize: 11,
+                }}>
+                  {count}
+                </span>
+              )}
             </label>
-          ))
+            );
+          })
         )}
       </div>
 

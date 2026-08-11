@@ -5,6 +5,7 @@ import type {
 import { deepMatches, deepMatchesExcept, normalizeSearch } from '../utils/searchMatch';
 import type { VisibleTypes } from './Sidebar';
 import { type VisibleStatuses, isStatusVisible } from '../utils/instanceStatus';
+import { countByType, isTypeVisible } from '../utils/resourceTypes';
 import type { SelectedResource, ResourceType } from './DetailPanel';
 import { ResourceRow } from './ResourceRow';
 import { NODE_COLORS, THEME } from '../utils/constants';
@@ -164,11 +165,17 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
 
   const noMatch = <div style={{ padding: '12px 16px', fontSize: 11, color: t.textMuted }}>No matches</div>;
 
+  // A type the project has none of is hidden outright rather than rendered as
+  // an empty "No matches" section — the sidebar draws it blank and dimmed, so
+  // leaving its section here made an unticked type look like it was still on.
+  const typeCounts = countByType(topology);
+  const show = (key: keyof VisibleTypes) => isTypeVisible(key, visibleTypes, typeCounts);
+
   return (
     <div style={{ flex: 1, height: '100%', overflowY: 'auto', background: t.surface, fontFamily: 'monospace' }}>
 
       {/* ── 0. FIREWALLS (flat) ── */}
-      {visibleTypes.firewall && <>
+      {show('firewall') && <>
         <SectionHeader
           label="Firewalls" color={NODE_COLORS.firewall}
           count={visibleFws.length} total={(topology.firewalls ?? []).length}
@@ -187,7 +194,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       </>}
 
       {/* ── 1. LOAD BALANCERS (nested tree) ── */}
-      {visibleTypes.lb && <>
+      {show('lb') && <>
         <SectionHeader
           label="Load Balancers" color={NODE_COLORS.lb}
           count={visibleLbs.length} total={topology.load_balancers.length}
@@ -301,7 +308,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       </>}
 
       {/* ── 2. BACKEND SERVICES (flat) ── */}
-      {visibleTypes.backendService && <>
+      {show('backendService') && <>
         <SectionHeader
           label="Backend Services" color={NODE_COLORS.backendService}
           count={visibleBs.length} total={topology.backend_services.length}
@@ -320,7 +327,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       </>}
 
       {/* ── 3. INSTANCE GROUPS (flat) ── */}
-      {visibleTypes.instanceGroup && <>
+      {show('instanceGroup') && <>
         <SectionHeader
           label="Instance Groups" color={NODE_COLORS.instanceGroup}
           count={visibleIg.length} total={topology.instance_groups.length}
@@ -339,7 +346,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       </>}
 
       {/* ── 4. INSTANCES (flat) ── */}
-      {visibleTypes.instance && <>
+      {show('instance') && <>
         <SectionHeader
           label="Instances" color="#64748b"
           count={visibleVms.length} total={topology.instances.length}
@@ -358,7 +365,7 @@ export function ResourceBrowser({ topology, search, visibleTypes, visibleStatuse
       </>}
 
       {/* ── 5. HEALTH CHECKS (flat) ── */}
-      {visibleTypes.healthCheck && <>
+      {show('healthCheck') && <>
         <SectionHeader
           label="Health Checks" color={NODE_COLORS.healthCheck}
           count={visibleHcs.length} total={topology.health_checks.length}

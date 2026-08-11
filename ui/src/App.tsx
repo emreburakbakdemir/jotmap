@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useTopology } from './hooks/useTopology';
 import { useInitxTopology } from './hooks/useInitxTopology';
 import { useFilters } from './hooks/useFilters';
@@ -60,6 +60,29 @@ export default function App() {
   // Follows whatever is on screen, so pinning another project's snapshot
   // relabels the sidebar to that project rather than the last-discovered one.
   const activeProject = displayedGcpTopology?.project_id ?? '';
+
+  // A newly loaded topology starts with everything selected, so its resources
+  // are all visible rather than inheriting filters aimed at the previous one —
+  // whose types it may not even have. Keyed on the snapshot's own identity
+  // rather than the object, since useTopology refetches on a timer and hands
+  // back a fresh object each poll; resetting on that would fight the user's
+  // clicks. Covers both paths, as a discovery and a history selection each
+  // land here as a different project_id/discovered_at pair.
+  const displayedGcpId = displayedGcpTopology
+    ? `${displayedGcpTopology.project_id}@${displayedGcpTopology.discovered_at}`
+    : null;
+  useEffect(() => {
+    if (displayedGcpId) gcpFilters.resetTypeFilters();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayedGcpId]);
+
+  // initx has no discovery timestamp; its source path is what changes when a
+  // different config is loaded.
+  const initxId = initxTopology?.source ?? null;
+  useEffect(() => {
+    if (initxId) initxFilters.resetTypeFilters();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initxId]);
 
   function handleDataSourceChange(source: DataSource) {
     setDataSource(source);

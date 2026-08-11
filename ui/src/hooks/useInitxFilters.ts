@@ -18,17 +18,24 @@ export function useInitxFilters() {
     initxMod: true,
   });
 
-  function resetFilters() {
-    setSearch('');
+  // See useFilters: a newly loaded topology re-selects every type without
+  // clearing the search term.
+  function resetTypeFilters() {
     setVisibleTypes({
       initxRule: true, initxSupervisor: true, pkgxConfig: true,
       initxInclude: true, initxMod: true,
     });
   }
 
+  function resetFilters() {
+    setSearch('');
+    resetTypeFilters();
+  }
+
   return {
     search, setSearch,
     visibleTypes, setVisibleTypes,
+    resetTypeFilters,
     resetFilters,
   };
 }

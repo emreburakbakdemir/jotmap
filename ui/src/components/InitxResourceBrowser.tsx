@@ -6,6 +6,7 @@ import { INITX_NODE_COLORS, THEME } from '../utils/constants';
 import { deepMatches, normalizeSearch } from '../utils/searchMatch';
 import { Highlight } from './Highlight';
 import { useTheme } from '../utils/theme';
+import { countByInitxType, isTypeVisible } from '../utils/resourceTypes';
 
 interface Props {
   topology: InitxTopology;
@@ -241,11 +242,18 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
 
   const noMatch = <div style={{ padding: '12px 16px', fontSize: 11, color: t.textMuted }}>No matches</div>;
 
+  // Top-level sections only: a type the config has none of is hidden rather
+  // than left as an empty "No matches" section, matching the dimmed, blank
+  // checkbox the sidebar draws for it. The nested uses below stay on the raw
+  // flag — they gate children of a rule that does exist.
+  const typeCounts = countByInitxType(topology);
+  const show = (key: keyof InitxVisibleTypes) => isTypeVisible(key, visibleTypes, typeCounts);
+
   return (
     <div style={{ flex: 1, height: '100%', overflowY: 'auto', background: t.surface, fontFamily: 'monospace' }}>
 
       {/* -- 1. INITX RULES (nested tree) -- */}
-      {visibleTypes.initxRule && <>
+      {show('initxRule') && <>
         <SectionHeader
           label="Initx Rules" color={INITX_NODE_COLORS.initxRule}
           count={visibleRules.length} total={topology.initx_rules.length}
@@ -372,7 +380,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
       </>}
 
       {/* -- 2. SUPERVISORS (flat) -- */}
-      {visibleTypes.initxSupervisor && <>
+      {show('initxSupervisor') && <>
         <SectionHeader
           label="Supervisors" color={INITX_NODE_COLORS.initxSupervisor}
           count={visibleSupervisors.length} total={allSupervisors.length}
@@ -398,7 +406,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
       </>}
 
       {/* -- 3. PKGX CONFIGS (flat) -- */}
-      {visibleTypes.pkgxConfig && <>
+      {show('pkgxConfig') && <>
         <SectionHeader
           label="Pkgx Configs" color={INITX_NODE_COLORS.pkgxConfig}
           count={visiblePkgxConfigs.length} total={topology.pkgx_configs.length}
@@ -428,7 +436,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
       </>}
 
       {/* -- 4. INCLUDES (flat) -- */}
-      {visibleTypes.initxInclude && <>
+      {show('initxInclude') && <>
         <SectionHeader
           label="Includes" color={INITX_NODE_COLORS.initxInclude}
           count={visibleIncludes.length} total={topology.includes.length}
@@ -450,7 +458,7 @@ export function InitxResourceBrowser({ topology, search, visibleTypes, selected,
       </>}
 
       {/* -- 5. MODS (flat) -- */}
-      {visibleTypes.initxMod && <>
+      {show('initxMod') && <>
         <SectionHeader
           label="Mods" color={INITX_NODE_COLORS.initxMod}
           count={visibleMods.length} total={allMods.length}

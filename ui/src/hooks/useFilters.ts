@@ -17,13 +17,21 @@ export function useFilters() {
   const [visibleStatuses, setVisibleStatuses] = useState<VisibleStatuses>({});
   const [unconnectedGridColumns, setUnconnectedGridColumns] = useState<number | 'auto'>('auto');
 
-  function resetFilters() {
-    setSearch('');
+  // Everything a fresh topology should start out showing: all types on, no
+  // status excluded. Kept separate from resetFilters because a newly loaded
+  // topology re-selects resources without discarding the user's search term
+  // or graph layout.
+  function resetTypeFilters() {
     setVisibleTypes({
       firewall: true, lb: true, backendService: true, instanceGroup: true,
       instance: true, healthCheck: true,
     });
     setVisibleStatuses({});
+  }
+
+  function resetFilters() {
+    setSearch('');
+    resetTypeFilters();
     setUnconnectedGridColumns('auto');
   }
 
@@ -32,6 +40,7 @@ export function useFilters() {
     visibleTypes, setVisibleTypes,
     visibleStatuses, setVisibleStatuses,
     unconnectedGridColumns, setUnconnectedGridColumns,
+    resetTypeFilters,
     resetFilters,
   };
 }
