@@ -2,6 +2,7 @@ package initx
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -11,6 +12,10 @@ type Resolver struct {
 	appConfigDir string            // directory containing pkgx registry files (rds.yml etc)
 	includeDir   string            // local mirror of git://apps/ files
 	cache        map[string]*PkgxConfig
+
+	// Progress receives resolution warnings. Defaults to stderr; Discovery
+	// points it at its own writer so one setting covers the whole parse.
+	Progress io.Writer
 }
 
 // NewResolver creates a Resolver with the given directories
@@ -19,7 +24,16 @@ func NewResolver(appConfigDir, includeDir string) *Resolver {
 		appConfigDir: appConfigDir,
 		includeDir:   includeDir,
 		cache:        make(map[string]*PkgxConfig),
+		Progress:     os.Stderr,
 	}
+}
+
+// progress returns the configured writer, tolerating a zero-value Resolver.
+func (r *Resolver) progress() io.Writer {
+	if r.Progress == nil {
+		return io.Discard
+	}
+	return r.Progress
 }
 
 // ResolvePkgxConfig parses a registry file and recursively resolves its use: includes
@@ -39,7 +53,7 @@ func (r *Resolver) ResolvePkgxConfig(filename string) (*PkgxConfig, error) {
 	for _, uri := range raw.Use {
 		inc, err := r.ResolveInclude(uri)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "\twarning: couldnt resolve include %s: %v\n", uri, err)
+			fmt.Fprintf(r.progress(), "\twarning: couldnt resolve include %s: %v\n", uri, err)
 			continue
 		}
 		cfg.Use = append(cfg.Use, *inc)
@@ -76,7 +90,7 @@ func (r *Resolver) ResolveInclude(uri string) (*PkgxConfig, error) {
 	for _, nestedURI := range raw.Use {
 		inc, err := r.ResolveInclude(nestedURI)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "\twarning: couldnt resolve nested include %s: %v\n", nestedURI, err)
+			fmt.Fprintf(r.progress(), "\twarning: couldnt resolve nested include %s: %v\n", nestedURI, err)
 			continue
 		}
 		cfg.Use = append(cfg.Use, *inc)
@@ -98,7 +112,7 @@ func (r *Resolver) DiscoverAllPkgxConfigs() error {
 		for _, match := range matches {
 			filename := filepath.Base(match)
 			if _, err := r.ResolvePkgxConfig(filename); err != nil {
-				fmt.Fprintf(os.Stderr, "\tskipping %s: %v\n", filename, err)
+				fmt.Fprintf(r.progress(), "\tskipping %s: %v\n", filename, err)
 			}
 		}
 	}

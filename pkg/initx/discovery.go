@@ -2,6 +2,7 @@ package initx
 
 import (
 	"fmt"
+	"io"
 	"os"
 )
 
@@ -9,6 +10,11 @@ import (
 type Discovery struct {
 	hostConfigPath string
 	resolver       *Resolver
+
+	// Progress receives step-by-step parsing output. Defaults to stderr for
+	// the CLI; callers that parse on a timer set io.Discard so a routine
+	// re-read does not spam the log.
+	Progress io.Writer
 }
 
 // New creates a Discovery instance.
@@ -16,23 +22,39 @@ func New(hostConfigPath string, resolver *Resolver) *Discovery {
 	return &Discovery{
 		hostConfigPath: hostConfigPath,
 		resolver:       resolver,
+		Progress:       os.Stderr,
 	}
+}
+
+// progress returns the configured writer, tolerating a zero-value Discovery
+// built without New.
+func (d *Discovery) progress() io.Writer {
+	if d.Progress == nil {
+		return io.Discard
+	}
+	return d.Progress
 }
 
 // ParseAll runs the full pipeline: parse -> resolve -> embed -> return topology
 func (d *Discovery) ParseAll() (*InitxTopology, error) {
-	fmt.Fprintf(os.Stderr, "parsing host config: %s\n", d.hostConfigPath)
+	fmt.Fprintf(d.progress(), "parsing host config: %s\n", d.hostConfigPath)
 
-	fmt.Fprintln(os.Stderr, "\tDiscovering pkgx configs...")
+	// The resolver logs warnings of its own; keep them on the same writer so
+	// a quiet parse is actually quiet.
+	if d.resolver != nil {
+		d.resolver.Progress = d.progress()
+	}
+
+	fmt.Fprintln(d.progress(), "\tDiscovering pkgx configs...")
 	if err := d.resolver.DiscoverAllPkgxConfigs(); err != nil {
-		fmt.Fprintf(os.Stderr, "\twarning: pkgx config discovery failed: %v\n", err)
+		fmt.Fprintf(d.progress(), "\twarning: pkgx config discovery failed: %v\n", err)
 	}
 
 	rawRules, err := ParseHostConfig(d.hostConfigPath)
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "\tFound %d initx rules\n", len(rawRules))
+	fmt.Fprintf(d.progress(), "\tFound %d initx rules\n", len(rawRules))
 
 	initxRules := make([]InitxRule, 0, len(rawRules))
 	for _, raw := range rawRules {
@@ -45,10 +67,10 @@ func (d *Discovery) ParseAll() (*InitxTopology, error) {
 		}
 
 		if raw.Registry != "" {
-			fmt.Fprintf(os.Stderr, "\tResolving registry: %s\n", raw.Registry)
+			fmt.Fprintf(d.progress(), "\tResolving registry: %s\n", raw.Registry)
 			pkgxCfg, err := d.resolver.ResolvePkgxConfig(raw.Registry)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "\twarning: couldnt resolve registry %s: %v\n", raw.Registry, err)
+				fmt.Fprintf(d.progress(), "\twarning: couldnt resolve registry %s: %v\n", raw.Registry, err)
 			} else {
 				rule.PkgxConfig = pkgxCfg
 			}
@@ -64,11 +86,11 @@ func (d *Discovery) ParseAll() (*InitxTopology, error) {
 		totalSupervisors += len(r.Supervisor)
 	}
 
-	fmt.Fprintf(os.Stderr, "\nParsing complete:\n")
-	fmt.Fprintf(os.Stderr, "  Initx Rules:  %d\n", len(initxRules))
-	fmt.Fprintf(os.Stderr, "  Supervisors:  %d\n", totalSupervisors)
-	fmt.Fprintf(os.Stderr, "  Pkgx Configs: %d\n", len(pkgxConfigs))
-	fmt.Fprintf(os.Stderr, "  Includes:     %d\n", len(includes))
+	fmt.Fprintf(d.progress(), "\nParsing complete:\n")
+	fmt.Fprintf(d.progress(), "  Initx Rules:  %d\n", len(initxRules))
+	fmt.Fprintf(d.progress(), "  Supervisors:  %d\n", totalSupervisors)
+	fmt.Fprintf(d.progress(), "  Pkgx Configs: %d\n", len(pkgxConfigs))
+	fmt.Fprintf(d.progress(), "  Includes:     %d\n", len(includes))
 
 	return &InitxTopology{
 		Source:      d.hostConfigPath,
