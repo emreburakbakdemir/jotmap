@@ -3,11 +3,13 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,6 +30,23 @@ const historyDir = "ui/public/data/history"
 // maxHistoryPerProject caps how many past discoveries are retained per
 // project, both in memory and on disk.
 const maxHistoryPerProject = 10
+
+// uploadsDir holds initx configs uploaded through the UI. Deliberately outside
+// ui/public/, which is served to the browser — config contents should not be
+// fetchable over HTTP.
+const uploadsDir = ".jotmap/uploads"
+
+// maxUploadBytes caps an uploaded host config. These are small YAML files.
+const maxUploadBytes = 1 << 20 // 1 MB
+
+// defaultDir falls back to the working directory, matching the CLI's
+// --apps/--includes defaults.
+func defaultDir(dir string) string {
+	if dir == "" {
+		return "."
+	}
+	return dir
+}
 
 // historyEntry is one retained discovery snapshot.
 type historyEntry struct {
@@ -54,6 +73,10 @@ type Server struct {
 	initxAppsDir     string // directory containing registry/app config files
 	initxIncludesDir string // directory containing git://apps/ include files
 
+	initxStorePath string      // index file of saved initx configs
+	correlateSeed  SavedInitx  // entry seeded from --correlate, if any
+	initxCache     *initxCache // parsed topologies, invalidated by file mtime
+
 	historyMu sync.Mutex
 	history   map[string][]historyEntry // projectID -> entries, oldest first, capped at maxHistoryPerProject
 
@@ -68,18 +91,45 @@ type Server struct {
 	watchStop     chan struct{}
 }
 
-func New(initxPath string, uiFS fs.FS) *Server {
+func New(initxPath, initxStorePath string, uiFS fs.FS) *Server {
 	s := &Server{
 		initxPath:        initxPath,
 		initxAppsDir:     ".",
 		initxIncludesDir: ".",
+		initxStorePath:   initxStorePath,
+		initxCache:       newInitxCache(),
 		uiFS:             uiFS,
 		history:          make(map[string][]historyEntry),
 		discoverLog:      newDiscoverLog(),
 	}
+	// --correlate still names a config, it just no longer correlates behind
+	// the user's back. Surfacing it as a read-only saved entry keeps it
+	// selectable in the UI without writing a flag value into their index file.
+	if initxPath != "" {
+		s.correlateSeed = SavedInitx{
+			Name:        correlateSeedName,
+			Path:        initxPath,
+			AppsDir:     ".",
+			IncludesDir: ".",
+			ReadOnly:    true,
+		}
+	}
 	s.loadLatestCache()
 	s.loadHistoryFromDisk()
 	return s
+}
+
+// savedInitxConfigs returns the persisted store with the --correlate seed
+// entry prepended, so callers see one unified list.
+func (s *Server) savedInitxConfigs() (InitxStore, error) {
+	store, err := loadInitxStore(s.initxStorePath)
+	if err != nil {
+		return store, err
+	}
+	if s.correlateSeed.Path != "" && findSavedInitx(store.Entries, correlateSeedName) == nil {
+		store.Entries = append([]SavedInitx{s.correlateSeed}, store.Entries...)
+	}
+	return store, nil
 }
 
 // initxConfig returns the currently configured initx.yml path and resolver
@@ -306,6 +356,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/initx/status", s.handleInitxStatus)
 	mux.HandleFunc("POST /api/initx/configure", s.handleInitxConfigure)
 	mux.HandleFunc("GET /api/initx/topology", s.handleInitxTopology)
+	mux.HandleFunc("GET /api/initx/saved", s.handleInitxSavedList)
+	mux.HandleFunc("POST /api/initx/saved", s.handleInitxSavedSave)
+	mux.HandleFunc("DELETE /api/initx/saved/{name}", s.handleInitxSavedDelete)
+	mux.HandleFunc("POST /api/initx/upload", s.handleInitxUpload)
+	mux.HandleFunc("POST /api/initx/auto-correlate", s.handleInitxAutoCorrelate)
 	mux.HandleFunc("GET /api/topology/projects", s.handleTopologyProjects)
 	mux.HandleFunc("GET /api/topology/history", s.handleTopologyHistoryList)
 	mux.HandleFunc("GET /api/topology/history/{id}", s.handleTopologyHistoryGet)
@@ -382,6 +437,85 @@ func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(resp)
 }
 
+// writeJSONError emits a JSON error body with the message properly escaped.
+// The fmt.Sprintf style used elsewhere breaks on messages containing quotes,
+// which client-supplied values such as upload filenames can carry.
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// validateHostConfig reports whether path is a readable, parseable initx host
+// config. Shared by every entry point that accepts a path from the user, so
+// they all reject the same things with the same wording.
+func validateHostConfig(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("cannot read %s: %v", path, err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("%s is a directory, expected a host config YAML file", path)
+	}
+	if _, err := initx.ParseHostConfig(path); err != nil {
+		return fmt.Errorf("invalid host config: %v", err)
+	}
+	return nil
+}
+
+// correlateCopy returns a correlated copy of topology, leaving the original
+// untouched. Instance.Initx is a pointer field on instances that also appear
+// nested inside instance groups, backend services and load balancers, so a
+// shallow copy would write through into the stored snapshot. Round-tripping
+// through JSON gives a fully independent value without a hand-written deep
+// copy to keep in sync with the type.
+func correlateCopy(topology *discovery.Topology, rules []initx.InitxRule) (*discovery.Topology, error) {
+	data, err := json.Marshal(topology)
+	if err != nil {
+		return nil, fmt.Errorf("copy topology: %w", err)
+	}
+	var clone discovery.Topology
+	if err := json.Unmarshal(data, &clone); err != nil {
+		return nil, fmt.Errorf("copy topology: %w", err)
+	}
+	correlate.Correlate(&clone, rules)
+	return &clone, nil
+}
+
+// applyCorrelation resolves the ?initx=<name> query param and returns either
+// the pristine topology or a correlated copy of it. The bool reports whether
+// an error response has already been written.
+func (s *Server) applyCorrelation(w http.ResponseWriter, r *http.Request, topology *discovery.Topology) (*discovery.Topology, bool) {
+	name := r.URL.Query().Get("initx")
+	if name == "" {
+		return topology, false
+	}
+
+	store, err := s.savedInitxConfigs()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return nil, true
+	}
+	entry := findSavedInitx(store.Entries, name)
+	if entry == nil {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("unknown initx config %q", name))
+		return nil, true
+	}
+
+	rules, err := initx.ParseRules(entry.Path)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("failed to parse %s: %v", entry.Path, err))
+		return nil, true
+	}
+
+	correlated, err := correlateCopy(topology, rules)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return nil, true
+	}
+	return correlated, false
+}
+
 func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	topology := s.topology
@@ -389,6 +523,11 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 
 	if topology == nil {
 		http.Error(w, `{"error":"no topology available, run /api/discover first"}`, http.StatusNotFound)
+		return
+	}
+
+	topology, done := s.applyCorrelation(w, r, topology)
+	if done {
 		return
 	}
 
@@ -426,6 +565,11 @@ func (s *Server) handleTopologyHistoryGet(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	topology, done := s.applyCorrelation(w, r, topology)
+	if done {
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(topology)
 }
@@ -460,25 +604,12 @@ func (s *Server) handleInitxConfigure(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"path is required"}`, http.StatusBadRequest)
 		return
 	}
-	if info, err := os.Stat(req.Path); err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"cannot read %s: %v"}`, req.Path, err), http.StatusBadRequest)
-		return
-	} else if info.IsDir() {
-		http.Error(w, fmt.Sprintf(`{"error":"%s is a directory, expected a host config YAML file"}`, req.Path), http.StatusBadRequest)
+	if err := validateHostConfig(req.Path); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, err := initx.ParseHostConfig(req.Path); err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"invalid host config: %v"}`, err), http.StatusBadRequest)
-		return
-	}
-	appsDir := req.AppsDir
-	if appsDir == "" {
-		appsDir = "."
-	}
-	includesDir := req.IncludesDir
-	if includesDir == "" {
-		includesDir = "."
-	}
+	appsDir := defaultDir(req.AppsDir)
+	includesDir := defaultDir(req.IncludesDir)
 
 	s.initxMu.Lock()
 	s.initxPath = req.Path
@@ -502,8 +633,25 @@ func (s *Server) handleInitxTopology(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resolver := initx.NewResolver(appsDir, includesDir)
-	topology, err := initx.New(path, resolver).ParseAll()
+	// A config can vanish while loaded — deleted outside jotmap, moved, or a
+	// path left over from a previous run. Unload it rather than let the UI's
+	// poll retry a parse that can never succeed.
+	if _, err := os.Stat(path); err != nil {
+		s.initxMu.Lock()
+		if s.initxPath == path {
+			s.initxPath = ""
+			s.initxAppsDir = "."
+			s.initxIncludesDir = "."
+		}
+		s.initxMu.Unlock()
+		s.initxCache.forget(path)
+		writeJSONError(w, http.StatusNotFound, fmt.Sprintf("initx config %s is no longer readable, load another", path))
+		return
+	}
+
+	// This endpoint is polled every few seconds, so a routine re-read must
+	// stay silent; only a genuine re-parse reports to stderr.
+	topology, err := s.parseInitxTopology(path, appsDir, includesDir, s.savedNameForPath(path), os.Stderr)
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"failed to parse initx config: %v"}`, err), http.StatusInternalServerError)
 		return
@@ -511,6 +659,251 @@ func (s *Server) handleInitxTopology(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(topology)
+}
+
+// savedNameForPath finds the saved config name for a loaded path, so the
+// persisted topology is filed under a name the user recognizes. Empty when
+// the config was loaded by path and never saved.
+func (s *Server) savedNameForPath(path string) string {
+	store, err := s.savedInitxConfigs()
+	if err != nil {
+		return ""
+	}
+	for _, e := range store.Entries {
+		if e.Path == path {
+			return e.Name
+		}
+	}
+	return ""
+}
+
+func (s *Server) handleInitxSavedList(w http.ResponseWriter, r *http.Request) {
+	store, err := s.savedInitxConfigs()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(store)
+}
+
+type initxSaveRequest struct {
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	AppsDir     string `json:"apps_dir"`
+	IncludesDir string `json:"includes_dir"`
+}
+
+func (s *Server) handleInitxSavedSave(w http.ResponseWriter, r *http.Request) {
+	var req initxSaveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Name == "" || req.Path == "" {
+		writeJSONError(w, http.StatusBadRequest, "name and path are required")
+		return
+	}
+	if req.Name == correlateSeedName {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("%q is reserved", correlateSeedName))
+		return
+	}
+	if err := validateHostConfig(req.Path); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	entry := SavedInitx{
+		Name:        req.Name,
+		Path:        req.Path,
+		AppsDir:     defaultDir(req.AppsDir),
+		IncludesDir: defaultDir(req.IncludesDir),
+	}
+
+	s.initxMu.Lock()
+	defer s.initxMu.Unlock()
+
+	store, err := loadInitxStore(s.initxStorePath)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	store.Entries = upsertSavedInitx(store.Entries, entry)
+	if err := saveInitxStore(s.initxStorePath, store); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(entry)
+}
+
+func (s *Server) handleInitxSavedDelete(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if name == "" {
+		writeJSONError(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	if name == correlateSeedName {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("%q comes from the --correlate flag and cannot be deleted", correlateSeedName))
+		return
+	}
+
+	s.initxMu.Lock()
+	defer s.initxMu.Unlock()
+
+	store, err := loadInitxStore(s.initxStorePath)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	entry := findSavedInitx(store.Entries, name)
+	if entry == nil {
+		writeJSONError(w, http.StatusNotFound, fmt.Sprintf("no saved config named %q", name))
+		return
+	}
+	// An uploaded config exists only because it was saved here, so removing
+	// the entry should not leave the file orphaned on disk.
+	uploadedPath := ""
+	if entry.Uploaded {
+		uploadedPath = entry.Path
+	}
+
+	store.Entries, _ = deleteSavedInitx(store.Entries, name)
+	if err := saveInitxStore(s.initxStorePath, store); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// Deleting the config that is currently loaded also unloads it. Leaving
+	// initxPath pointing at a deleted file would make every subsequent poll
+	// fail to parse a path that no longer exists.
+	if s.initxPath == entry.Path {
+		s.initxPath = ""
+		s.initxAppsDir = "."
+		s.initxIncludesDir = "."
+	}
+	s.initxCache.forget(entry.Path)
+	removeInitxTopology(name)
+	if uploadedPath != "" {
+		os.Remove(uploadedPath)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+}
+
+type autoCorrelateRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
+func (s *Server) handleInitxAutoCorrelate(w http.ResponseWriter, r *http.Request) {
+	var req autoCorrelateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	s.initxMu.Lock()
+	defer s.initxMu.Unlock()
+
+	store, err := loadInitxStore(s.initxStorePath)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	store.AutoCorrelate = req.Enabled
+	if err := saveInitxStore(s.initxStorePath, store); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]bool{"auto_correlate": req.Enabled})
+}
+
+// handleInitxUpload accepts an initx.yml from the browser, so the config need
+// not already exist on the server's filesystem.
+func (s *Server) handleInitxUpload(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "could not read upload")
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "no file provided")
+		return
+	}
+	defer file.Close()
+
+	// Never trust the client-supplied path: keep the base name only, so an
+	// upload cannot write outside uploadsDir.
+	base := filepath.Base(filepath.ToSlash(header.Filename))
+	ext := strings.ToLower(filepath.Ext(base))
+	if ext != ".yml" && ext != ".yaml" {
+		writeJSONError(w, http.StatusBadRequest, "expected a .yml or .yaml file")
+		return
+	}
+
+	name := r.FormValue("name")
+	if name == "" {
+		name = strings.TrimSuffix(base, filepath.Ext(base))
+	}
+	if name == correlateSeedName {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("%q is reserved", correlateSeedName))
+		return
+	}
+
+	if err := os.MkdirAll(uploadsDir, 0755); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("could not create %s: %v", uploadsDir, err))
+		return
+	}
+	// Timestamped so repeat uploads of the same filename neither collide nor
+	// reuse a Source value the UI keys its filter resets on.
+	dest := filepath.Join(uploadsDir, fmt.Sprintf("%s-%s", time.Now().UTC().Format("20060102T150405"), base))
+
+	data, err := io.ReadAll(io.LimitReader(file, maxUploadBytes))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "could not read upload")
+		return
+	}
+	if err := os.WriteFile(dest, data, 0644); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("could not store upload: %v", err))
+		return
+	}
+
+	// A rejected upload should leave nothing behind.
+	if err := validateHostConfig(dest); err != nil {
+		os.Remove(dest)
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	entry := SavedInitx{
+		Name:        name,
+		Path:        dest,
+		AppsDir:     defaultDir(r.FormValue("apps_dir")),
+		IncludesDir: defaultDir(r.FormValue("includes_dir")),
+		Uploaded:    true,
+	}
+
+	s.initxMu.Lock()
+	defer s.initxMu.Unlock()
+
+	store, err := loadInitxStore(s.initxStorePath)
+	if err != nil {
+		os.Remove(dest)
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	store.Entries = upsertSavedInitx(store.Entries, entry)
+	if err := saveInitxStore(s.initxStorePath, store); err != nil {
+		os.Remove(dest)
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(entry)
 }
 
 // handleDiscoverStream runs one discovery pass and reports only completion
@@ -573,14 +966,9 @@ func (s *Server) runDiscovery(projectID string) (*discovery.Topology, error) {
 		return nil, err
 	}
 
-	if initxPath, _, _ := s.initxConfig(); initxPath != "" {
-		rules, err := initx.ParseRules(initxPath)
-		if err == nil {
-			correlate.Correlate(topology, rules)
-			s.discoverLog.append(projectID, fmt.Sprintf("\nCorrelated %d instances with %d initx rules", len(topology.Instances), len(rules)))
-		}
-	}
-
+	// Discovery deliberately stores an uncorrelated topology. Correlation is
+	// an explicit, re-runnable view applied at read time (see ?initx=), which
+	// only works if what we persist here stays pristine.
 	s.discoverLog.append(projectID, fmt.Sprintf(
 		"\nSummary:\n  Load Balancers:   %d\n  Backend Services: %d\n  Instance Groups:  %d\n  VM Instances:     %d\n  Health Checks:    %d\n  Firewalls:        %d",
 		len(topology.LoadBalancers),

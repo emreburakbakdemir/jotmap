@@ -4,12 +4,14 @@ set -e
 BINARY="./jotmap"
 PORT="${PORT:-8080}"
 CORRELATE=""
+INITX_STORE=""
 
 # Parse flags
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --correlate) CORRELATE="$2"; shift 2 ;;
-    --port)      PORT="$2";      shift 2 ;;
+    --correlate)   CORRELATE="$2";   shift 2 ;;
+    --initx-store) INITX_STORE="$2"; shift 2 ;;
+    --port)        PORT="$2";        shift 2 ;;
     *) echo "Unknown flag: $1"; exit 1 ;;
   esac
 done
@@ -29,6 +31,7 @@ go build -o jotmap .
 
 echo "==> Starting server on http://localhost:${PORT}"
 ARGS="--port $PORT"
-[[ -n "$CORRELATE" ]] && ARGS="$ARGS --correlate $CORRELATE"
+[[ -n "$CORRELATE" ]]   && ARGS="$ARGS --correlate $CORRELATE"
+[[ -n "$INITX_STORE" ]] && ARGS="$ARGS --initx-store $INITX_STORE"
 
 exec $BINARY server $ARGS
