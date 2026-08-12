@@ -3,6 +3,7 @@ import type { InitxTopology } from '../types/initx';
 import type { DataSource } from '../App';
 import type { InitxVisibleTypes } from '../hooks/useInitxFilters';
 import type { UseTopologyHistoryResult } from '../hooks/useTopologyHistory';
+import type { UseInitxTopologyResult } from '../hooks/useInitxTopology';
 import { NODE_COLORS, STATUS_COLORS, INITX_NODE_COLORS, THEME } from '../utils/constants';
 import {
   type VisibleStatuses, countByStatus, statusFilterOrder, formatStatusLabel,
@@ -43,6 +44,11 @@ interface Props {
   initxVisibleTypes:            InitxVisibleTypes;
   onInitxVisibleTypesChange:    (types: InitxVisibleTypes) => void;
   history:                      UseTopologyHistoryResult;
+  initx:                        UseInitxTopologyResult;
+  correlateWith:                string | null;
+  onCorrelateWithChange:        (name: string | null) => void;
+  hasDiscovery:                 boolean;
+  onGoToInitx:                  () => void;
 }
 
 // Each row is both an inventory count and a visibility toggle. Counts come
@@ -80,6 +86,11 @@ export function Sidebar({
   initxVisibleTypes,
   onInitxVisibleTypesChange,
   history,
+  initx,
+  correlateWith,
+  onCorrelateWithChange,
+  hasDiscovery,
+  onGoToInitx,
 }: Props) {
   const { isDark, toggleDark } = useTheme();
   const t = isDark ? THEME.dark : THEME.light;
@@ -251,6 +262,185 @@ export function Sidebar({
               borderRadius: 4, padding: '5px 8px', lineHeight: 1.4,
             }}>
               Viewing a discovery no longer kept in history — switching to another entry will lose it for good.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* GCP: Correlation target. Enriches instances with the matching initx
+          rules; computed per request, so the stored snapshot is never changed. */}
+      {isGcp && (
+        <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
+          <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+            Correlate With initx
+          </div>
+          {initx.saved.length === 0 ? (
+            <div style={{ fontSize: 10, color: t.textMuted, lineHeight: 1.5 }}>
+              No initx configs saved yet.{' '}
+              <button
+                onClick={onGoToInitx}
+                style={{
+                  background: 'none', border: 'none', padding: 0,
+                  color: '#3b82f6', cursor: 'pointer',
+                  fontFamily: 'monospace', fontSize: 10, textDecoration: 'underline',
+                }}
+              >
+                Add one in the initx tab
+              </button>
+              {' '}to correlate.
+            </div>
+          ) : (
+            <>
+              <select
+                value={correlateWith ?? ''}
+                onChange={e => onCorrelateWithChange(e.target.value || null)}
+                style={{
+                  width: '100%', padding: '6px 8px', fontSize: 12, fontFamily: 'monospace',
+                  border: `1px solid ${t.border}`, borderRadius: 4,
+                  background: t.inputBg, color: t.inputText, cursor: 'pointer',
+                }}
+              >
+                <option value="">None (uncorrelated)</option>
+                {initx.saved.map(e => (
+                  <option key={e.name} value={e.name}>{e.name}</option>
+                ))}
+              </select>
+              {correlateWith && !hasDiscovery && (
+                <div style={{ fontSize: 10, color: '#f59e0b', marginTop: 6, lineHeight: 1.4 }}>
+                  No GCP discovery to correlate with — run discovery first.
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* initx: which saved config is loaded. Without this the config can only
+          be chosen from the empty state, so a loaded one could not be changed. */}
+      {!isGcp && (
+        <div style={{ padding: '12px 16px', borderBottom: `1px solid ${t.border}` }}>
+          <div style={{ color: t.textMuted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+            initx Config
+          </div>
+          <select
+            value={initx.activeSaved ?? ''}
+            disabled={initx.configuring || initx.saved.length === 0}
+            onChange={e => { if (e.target.value) initx.selectSaved(e.target.value); }}
+            style={{
+              width: '100%', padding: '6px 8px', fontSize: 12, fontFamily: 'monospace',
+              border: `1px solid ${t.border}`, borderRadius: 4,
+              background: t.inputBg, color: t.inputText,
+              cursor: initx.saved.length === 0 ? 'default' : 'pointer',
+            }}
+          >
+            {initx.saved.length === 0
+              ? <option value="">No saved configs</option>
+              : <option value="">Select a config…</option>}
+            {initx.saved.map(e => (
+              <option key={e.name} value={e.name}>{e.name}</option>
+            ))}
+          </select>
+
+          {/* Adding a config has to work with one already loaded — otherwise
+              the only route in is the empty state, which a loaded config hides. */}
+          <label style={{
+            display: 'block', width: '100%', marginTop: 6, padding: '5px 8px',
+            background: 'transparent', color: t.textSecond,
+            border: `1px solid ${t.border}`, borderRadius: 4,
+            cursor: initx.configuring ? 'default' : 'pointer',
+            opacity: initx.configuring ? 0.6 : 1,
+            fontFamily: 'monospace', fontSize: 10, textAlign: 'center', boxSizing: 'border-box',
+          }}>
+            ⬆ Upload another initx.yml
+            <input
+              type="file"
+              accept=".yml,.yaml"
+              disabled={initx.configuring}
+              style={{ display: 'none' }}
+              onChange={e => {
+                const file = e.target.files?.[0];
+                // Reset so picking the same file again still fires a change.
+                e.target.value = '';
+                if (file) initx.uploadConfig(file);
+              }}
+            />
+          </label>
+
+          <button
+            onClick={() => {
+              const path = window.prompt('Path to an initx.yml on the server:', '');
+              if (path?.trim()) initx.configure(path.trim());
+            }}
+            disabled={initx.configuring}
+            style={{
+              width: '100%', marginTop: 6, padding: '5px 8px',
+              background: 'transparent', color: t.textSecond,
+              border: `1px solid ${t.border}`, borderRadius: 4,
+              cursor: initx.configuring ? 'default' : 'pointer',
+              opacity: initx.configuring ? 0.6 : 1,
+              fontFamily: 'monospace', fontSize: 10,
+            }}
+          >
+            + Load from server path
+          </button>
+
+          {/* Loaded from a path or upload but not yet in the list — offer to keep it. */}
+          {initx.configured && !initx.activeSaved && initx.configuredPath && (
+            <button
+              onClick={() => {
+                const name = window.prompt('Save this config as:', '');
+                if (name?.trim()) initx.saveCurrent(name.trim(), initx.configuredPath!);
+              }}
+              style={{
+                width: '100%', marginTop: 6, padding: '5px 8px',
+                background: 'transparent', color: t.textSecond,
+                border: `1px solid ${t.border}`, borderRadius: 4, cursor: 'pointer',
+                fontFamily: 'monospace', fontSize: 10,
+              }}
+            >
+              + Save current as preset
+            </button>
+          )}
+
+          {initx.activeSaved && !initx.saved.find(e => e.name === initx.activeSaved)?.readonly && (
+            <button
+              onClick={() => {
+                if (window.confirm(`Delete saved config "${initx.activeSaved}"?`)) {
+                  initx.deleteSaved(initx.activeSaved!);
+                }
+              }}
+              style={{
+                width: '100%', marginTop: 6, padding: '5px 8px',
+                background: 'transparent', color: '#ef4444',
+                border: `1px solid ${t.border}`, borderRadius: 4, cursor: 'pointer',
+                fontFamily: 'monospace', fontSize: 10,
+              }}
+            >
+              Delete "{initx.activeSaved}"
+            </button>
+          )}
+
+          <label style={{
+            display: 'flex', alignItems: 'center', gap: 8, marginTop: 10,
+            fontSize: 10, color: t.textSecond, cursor: 'pointer', lineHeight: 1.4,
+          }}>
+            <input
+              type="checkbox"
+              checked={initx.autoCorrelate}
+              onChange={e => initx.setAutoCorrelate(e.target.checked)}
+              style={{ accentColor: '#3b82f6' }}
+            />
+            Auto-correlate with latest discovery
+          </label>
+          {initx.autoCorrelate && !hasDiscovery && (
+            <div style={{ fontSize: 10, color: '#f59e0b', marginTop: 6, lineHeight: 1.4 }}>
+              No GCP discovery to correlate with — run discovery first.
+            </div>
+          )}
+
+          {initx.configureError && (
+            <div style={{ fontSize: 10, color: '#ef4444', marginTop: 6, lineHeight: 1.4 }}>
+              {initx.configureError}
             </div>
           )}
         </div>

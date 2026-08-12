@@ -30,7 +30,13 @@ export default function App() {
   const [showDiscoverPanel, setShowDiscoverPanel] = useState(false);
   const [discoverProjectId, setDiscoverProjectId] = useState('');
 
-  const { topology: gcpTopology, loading: gcpLoading, error: gcpError, refresh: refreshTopology } = useTopology();
+  // Which saved initx config the GCP topology is correlated against, or null
+  // for the pristine view. Correlation happens server-side per request, so
+  // changing this never mutates what is stored.
+  const [correlateWith, setCorrelateWith] = useState<string | null>(null);
+
+  const { topology: gcpTopology, loading: gcpLoading, error: gcpError, refresh: refreshTopology } = useTopology(correlateWith);
+  const initx = useInitxTopology();
   const {
     topology: initxTopology,
     loading: initxLoading,
@@ -38,12 +44,28 @@ export default function App() {
     configuring: initxConfiguring,
     configureError: initxConfigureError,
     configure: configureInitx,
-  } = useInitxTopology();
+  } = initx;
   const [initxPathInput, setInitxPathInput] = useState('');
   const gcpFilters = useFilters();
   const initxFilters = useInitxFilters();
   const watch = useWatch(refreshTopology);
-  const history = useTopologyHistory(gcpTopology);
+  const history = useTopologyHistory(gcpTopology, correlateWith);
+
+  // With auto-correlate on, loading an initx config also points the GCP view
+  // at it. Keyed on the resolved name rather than the hook's object, which is
+  // replaced on every poll — re-running on each tick would fight a manual
+  // selection made from the sidebar.
+  const autoTarget = initx.autoCorrelate ? initx.activeSaved : null;
+  useEffect(() => {
+    if (autoTarget) setCorrelateWith(autoTarget);
+  }, [autoTarget]);
+
+  // A correlation target that has since been deleted would 400 every request.
+  useEffect(() => {
+    if (correlateWith && !initx.saved.some(e => e.name === correlateWith)) {
+      setCorrelateWith(null);
+    }
+  }, [correlateWith, initx.saved]);
 
   // Tailed at the App level (not inside DiscoverPanel) so console output
   // survives the panel being closed and reopened.
@@ -137,6 +159,11 @@ export default function App() {
         initxVisibleTypes={initxFilters.visibleTypes}
         onInitxVisibleTypesChange={initxFilters.setVisibleTypes}
         history={history}
+        initx={initx}
+        correlateWith={correlateWith}
+        onCorrelateWithChange={setCorrelateWith}
+        hasDiscovery={!!gcpTopology}
+        onGoToInitx={() => handleDataSourceChange('initx')}
       />
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
@@ -196,51 +223,98 @@ export default function App() {
                 </button>
               )}
               {dataSource === 'initx' && !initxConfigured && (
-                <form
-                  onSubmit={e => {
-                    e.preventDefault();
-                    if (initxPathInput.trim()) configureInitx(initxPathInput.trim());
-                  }}
-                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, marginTop: 8 }}
-                >
-                  <input
-                    type="text"
-                    value={initxPathInput}
-                    onChange={e => setInitxPathInput(e.target.value)}
-                    placeholder="/path/to/initx.yml"
-                    style={{
-                      width: 320,
-                      padding: '8px 10px',
-                      background: t.inputBg,
-                      color: t.inputText,
-                      border: `1px solid ${t.border}`,
-                      borderRadius: 4,
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                    }}
-                  />
-                  <button
-                    type="submit"
-                    disabled={initxConfiguring || !initxPathInput.trim()}
-                    style={{
-                      padding: '8px 20px',
-                      background: '#3b82f6',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: 4,
-                      cursor: initxConfiguring ? 'default' : 'pointer',
-                      opacity: initxConfiguring ? 0.6 : 1,
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                      fontWeight: 700,
-                    }}
-                  >
-                    {initxConfiguring ? 'Loading...' : '⬡ Load Config'}
-                  </button>
-                  {initxConfigureError && (
-                    <div style={{ fontSize: 11, color: '#ef4444' }}>{initxConfigureError}</div>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, marginTop: 8, width: 340 }}>
+                  {/* Saved configs first — the common case once anything has
+                      been saved, and the only route that carries per-config
+                      resolver directories. */}
+                  {initx.saved.length > 0 && (
+                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 10, color: t.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        Saved configs
+                      </div>
+                      <select
+                        value=""
+                        disabled={initxConfiguring}
+                        onChange={e => { if (e.target.value) initx.selectSaved(e.target.value); }}
+                        style={{
+                          width: '100%', padding: '8px 10px', fontSize: 12, fontFamily: 'monospace',
+                          border: `1px solid ${t.border}`, borderRadius: 4,
+                          background: t.inputBg, color: t.inputText, cursor: 'pointer',
+                        }}
+                      >
+                        <option value="">Select a saved config…</option>
+                        {initx.saved.map(e => (
+                          <option key={e.name} value={e.name}>{e.name}</option>
+                        ))}
+                      </select>
+                    </div>
                   )}
-                </form>
+
+                  <label style={{
+                    width: '100%', padding: '8px 20px', background: '#3b82f6', color: '#fff',
+                    border: 'none', borderRadius: 4, cursor: initxConfiguring ? 'default' : 'pointer',
+                    opacity: initxConfiguring ? 0.6 : 1, fontFamily: 'monospace', fontSize: 12,
+                    fontWeight: 700, textAlign: 'center',
+                  }}>
+                    ⬆ Upload initx.yml
+                    <input
+                      type="file"
+                      accept=".yml,.yaml"
+                      disabled={initxConfiguring}
+                      style={{ display: 'none' }}
+                      onChange={e => {
+                        const file = e.target.files?.[0];
+                        // Clear the input so re-picking the same file still fires.
+                        e.target.value = '';
+                        if (file) initx.uploadConfig(file);
+                      }}
+                    />
+                  </label>
+
+                  {/* The escape hatch: only works when the file already sits on
+                      the server's own filesystem. */}
+                  <details style={{ width: '100%', fontSize: 11 }}>
+                    <summary style={{ cursor: 'pointer', color: t.textMuted }}>
+                      Or load from a server path
+                    </summary>
+                    <form
+                      onSubmit={e => {
+                        e.preventDefault();
+                        if (initxPathInput.trim()) configureInitx(initxPathInput.trim());
+                      }}
+                      style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}
+                    >
+                      <input
+                        type="text"
+                        value={initxPathInput}
+                        onChange={e => setInitxPathInput(e.target.value)}
+                        placeholder="/path/to/initx.yml"
+                        style={{
+                          width: '100%', padding: '8px 10px', background: t.inputBg, color: t.inputText,
+                          border: `1px solid ${t.border}`, borderRadius: 4,
+                          fontFamily: 'monospace', fontSize: 12, boxSizing: 'border-box',
+                        }}
+                      />
+                      <button
+                        type="submit"
+                        disabled={initxConfiguring || !initxPathInput.trim()}
+                        style={{
+                          padding: '8px 20px', background: 'transparent', color: t.textSecond,
+                          border: `1px solid ${t.border}`, borderRadius: 4,
+                          cursor: initxConfiguring ? 'default' : 'pointer',
+                          opacity: initxConfiguring ? 0.6 : 1,
+                          fontFamily: 'monospace', fontSize: 12, fontWeight: 700,
+                        }}
+                      >
+                        {initxConfiguring ? 'Loading...' : 'Load Config'}
+                      </button>
+                    </form>
+                  </details>
+
+                  {initxConfigureError && (
+                    <div style={{ fontSize: 11, color: '#ef4444', textAlign: 'center' }}>{initxConfigureError}</div>
+                  )}
+                </div>
               )}
             </div>
           ) : dataSource === 'gcp' ? (

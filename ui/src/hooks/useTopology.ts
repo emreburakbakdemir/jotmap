@@ -11,7 +11,11 @@ interface UseTopologyResult {
 // The server holds a single active topology (whatever was discovered last),
 // so there is nothing to key this on — the project it belongs to is read off
 // the response's own project_id.
-export function useTopology(): UseTopologyResult {
+//
+// `correlateWith` names a saved initx config to enrich the response with. The
+// server correlates a copy per request and leaves the stored snapshot
+// untouched, so switching targets is free and never loses the pristine data.
+export function useTopology(correlateWith?: string | null): UseTopologyResult {
     const [topology, setTopology] = useState<Topology | null>(null);
     const [loading, setLoading]   = useState(true);
     const [error, setError]       = useState<string | null>(null);
@@ -23,7 +27,11 @@ export function useTopology(): UseTopologyResult {
         setLoading(true);
         setError(null);
 
-        fetch('/api/topology', { cache: 'no-store' })
+        const url = correlateWith
+            ? `/api/topology?initx=${encodeURIComponent(correlateWith)}`
+            : '/api/topology';
+
+        fetch(url, { cache: 'no-store' })
             .then(res => {
                 if (res.status === 404) return null; // no topology yet
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -35,7 +43,7 @@ export function useTopology(): UseTopologyResult {
             })
             .catch(err => setError((err as Error).message))
             .finally(() => setLoading(false));
-    }, [tick]);
+    }, [tick, correlateWith]);
 
     return { topology, loading, error, refresh };
 }

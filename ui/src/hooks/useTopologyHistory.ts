@@ -21,7 +21,7 @@ export interface UseTopologyHistoryResult {
     selectEntry: (id: string | null) => void;
 }
 
-export function useTopologyHistory(liveTopology: Topology | null): UseTopologyHistoryResult {
+export function useTopologyHistory(liveTopology: Topology | null, correlateWith?: string | null): UseTopologyHistoryResult {
     const [entries, setEntries] = useState<HistoryEntry[]>([]);
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [pinnedTopology, setPinnedTopology] = useState<Topology | null>(null);
@@ -66,7 +66,10 @@ export function useTopologyHistory(liveTopology: Topology | null): UseTopologyHi
         // one) until this fetch resolves, so the "discovered at" info and
         // the list/graph only change once the newly selected discovery has
         // actually loaded — not the instant the dropdown selection changes.
-        fetch(`/api/topology/history/${encodeURIComponent(id)}`)
+        const url = correlateWith
+            ? `/api/topology/history/${encodeURIComponent(id)}?initx=${encodeURIComponent(correlateWith)}`
+            : `/api/topology/history/${encodeURIComponent(id)}`;
+        fetch(url)
             .then(res => {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 return res.json() as Promise<Topology>;
@@ -80,7 +83,19 @@ export function useTopologyHistory(liveTopology: Topology | null): UseTopologyHi
             .finally(() => {
                 if (pinnedIdRef.current === id) setPinnedLoading(false);
             });
-    }, []);
+    }, [correlateWith]);
+
+    // Re-fetch a pinned snapshot when the correlation target changes, so the
+    // pinned view reflects the new target rather than staying on the old one.
+    const initialRender = useRef(true);
+    useEffect(() => {
+        if (initialRender.current) {
+            initialRender.current = false;
+            return;
+        }
+        if (pinnedIdRef.current) selectEntry(pinnedIdRef.current);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [correlateWith]);
 
     const isPinnedEvicted = selectedId !== null && !entries.some(e => e.id === selectedId);
 
