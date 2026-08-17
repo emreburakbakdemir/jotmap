@@ -202,8 +202,9 @@ func TestUploadEndpoint(t *testing.T) {
 		t.Error("entry not marked as uploaded")
 	}
 	// Uploads must land outside ui/public, which is served to the browser.
-	if got := filepath.Dir(entry.Path); got != uploadsDir {
-		t.Errorf("stored at %q, want under %q", entry.Path, uploadsDir)
+	wantDir := resolveConfigPath(uploadsDir)
+	if got := filepath.Dir(entry.Path); got != wantDir {
+		t.Errorf("stored at %q, want under %q", entry.Path, wantDir)
 	}
 	t.Cleanup(func() { os.RemoveAll(".jotmap") })
 
@@ -213,7 +214,7 @@ func TestUploadEndpoint(t *testing.T) {
 		t.Fatalf("traversal upload: got %d, body %s", rec.Code, rec.Body)
 	}
 	json.Unmarshal(rec.Body.Bytes(), &entry)
-	if filepath.Dir(entry.Path) != uploadsDir {
+	if filepath.Dir(entry.Path) != wantDir {
 		t.Errorf("path traversal escaped: %q", entry.Path)
 	}
 
@@ -425,6 +426,43 @@ func TestParsedTopologyIsPersisted(t *testing.T) {
 	removeInitxTopology("rds-dev")
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Error("persisted topology outlived its saved config")
+	}
+}
+
+// A relative path resolves against the server's working directory, and must
+// normalize to the same value a saved entry holds — otherwise the UI cannot
+// tell that the loaded config and the saved one are the same file.
+func TestRelativePathsNormalizeToSavedEntries(t *testing.T) {
+	srv, dir := newTestServer(t)
+	h := srv.Handler()
+	cfg := writeConfig(t, dir, "initx.yml", sampleHostConfig)
+	t.Cleanup(func() { os.RemoveAll("ui") })
+
+	// Save with a clean absolute path, then load the same file by a path
+	// spelled differently.
+	data, _ := json.Marshal(map[string]string{"name": "rds", "path": cfg})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/initx/saved", bytes.NewReader(data)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+
+	messy := filepath.Join(dir, ".", "..", filepath.Base(dir), "initx.yml")
+	data, _ = json.Marshal(map[string]string{"path": messy})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/initx/configure", bytes.NewReader(data)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("configure with %q: %d %s", messy, rec.Code, rec.Body)
+	}
+
+	var status initxStatusResponse
+	json.Unmarshal(rec.Body.Bytes(), &status)
+	if status.Path != cfg {
+		t.Errorf("path stored as %q, want the cleaned %q", status.Path, cfg)
+	}
+	// The UI matches loaded-vs-saved on this value to label the dropdown.
+	if got := srv.savedNameForPath(status.Path); got != "rds" {
+		t.Errorf("loaded config did not match its saved entry: got %q", got)
 	}
 }
 

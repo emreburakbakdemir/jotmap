@@ -333,13 +333,35 @@ export function Sidebar({
               cursor: initx.saved.length === 0 ? 'default' : 'pointer',
             }}
           >
-            {initx.saved.length === 0
-              ? <option value="">No saved configs</option>
-              : <option value="">Select a config…</option>}
+            {/* A config loaded by path is not in the saved list, so without an
+                entry of its own the dropdown would read as if nothing were
+                loaded at all. */}
+            {initx.configured && !initx.activeSaved
+              ? <option value="">(unsaved config)</option>
+              : initx.saved.length === 0
+                ? <option value="">No saved configs</option>
+                : <option value="">Select a config…</option>}
             {initx.saved.map(e => (
               <option key={e.name} value={e.name}>{e.name}</option>
             ))}
           </select>
+
+          {/* Which file is actually loaded — the dropdown only ever shows a
+              name, and an unsaved config has none. */}
+          {initx.configuredPath && (
+            <div
+              title={initx.configuredPath}
+              style={{
+                fontSize: 10, color: t.textMuted, marginTop: 6,
+                background: t.inputBg, border: `1px solid ${t.border}`,
+                borderRadius: 4, padding: '5px 8px', lineHeight: 1.4,
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                direction: 'rtl', textAlign: 'left',
+              }}
+            >
+              {initx.configuredPath}
+            </div>
+          )}
 
           {/* Adding a config has to work with one already loaded — otherwise
               the only route in is the empty state, which a loaded config hides. */}
@@ -368,7 +390,11 @@ export function Sidebar({
 
           <button
             onClick={() => {
-              const path = window.prompt('Path to an initx.yml on the server:', '');
+              const path = window.prompt(
+                'Path to an initx.yml on the machine running jotmap.\n\n' +
+                'Absolute, or relative to the directory the server was started from.',
+                '',
+              );
               if (path?.trim()) initx.configure(path.trim());
             }}
             disabled={initx.configuring}

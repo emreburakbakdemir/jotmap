@@ -106,9 +106,10 @@ func New(initxPath, initxStorePath string, uiFS fs.FS) *Server {
 	// the user's back. Surfacing it as a read-only saved entry keeps it
 	// selectable in the UI without writing a flag value into their index file.
 	if initxPath != "" {
+		s.initxPath = resolveConfigPath(initxPath)
 		s.correlateSeed = SavedInitx{
 			Name:        correlateSeedName,
-			Path:        initxPath,
+			Path:        s.initxPath,
 			AppsDir:     ".",
 			IncludesDir: ".",
 			ReadOnly:    true,
@@ -446,6 +447,19 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
+// resolveConfigPath makes a user-supplied path absolute. Relative paths are
+// interpreted against the server's working directory, which is where the
+// binary was started from — not the browser's machine. Normalizing here means
+// the same file typed two ways ("./x.yml", "x.yml") resolves to one value, so
+// it matches a saved entry either way.
+func resolveConfigPath(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	return abs
+}
+
 // validateHostConfig reports whether path is a readable, parseable initx host
 // config. Shared by every entry point that accepts a path from the user, so
 // they all reject the same things with the same wording.
@@ -604,7 +618,8 @@ func (s *Server) handleInitxConfigure(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"path is required"}`, http.StatusBadRequest)
 		return
 	}
-	if err := validateHostConfig(req.Path); err != nil {
+	path := resolveConfigPath(req.Path)
+	if err := validateHostConfig(path); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -612,7 +627,7 @@ func (s *Server) handleInitxConfigure(w http.ResponseWriter, r *http.Request) {
 	includesDir := defaultDir(req.IncludesDir)
 
 	s.initxMu.Lock()
-	s.initxPath = req.Path
+	s.initxPath = path
 	s.initxAppsDir = appsDir
 	s.initxIncludesDir = includesDir
 	s.initxMu.Unlock()
@@ -620,7 +635,7 @@ func (s *Server) handleInitxConfigure(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(initxStatusResponse{
 		Configured:  true,
-		Path:        req.Path,
+		Path:        path,
 		AppsDir:     appsDir,
 		IncludesDir: includesDir,
 	})
@@ -708,14 +723,15 @@ func (s *Server) handleInitxSavedSave(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("%q is reserved", correlateSeedName))
 		return
 	}
-	if err := validateHostConfig(req.Path); err != nil {
+	path := resolveConfigPath(req.Path)
+	if err := validateHostConfig(path); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	entry := SavedInitx{
 		Name:        req.Name,
-		Path:        req.Path,
+		Path:        path,
 		AppsDir:     defaultDir(req.AppsDir),
 		IncludesDir: defaultDir(req.IncludesDir),
 	}
@@ -859,7 +875,7 @@ func (s *Server) handleInitxUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	// Timestamped so repeat uploads of the same filename neither collide nor
 	// reuse a Source value the UI keys its filter resets on.
-	dest := filepath.Join(uploadsDir, fmt.Sprintf("%s-%s", time.Now().UTC().Format("20060102T150405"), base))
+	dest := resolveConfigPath(filepath.Join(uploadsDir, fmt.Sprintf("%s-%s", time.Now().UTC().Format("20060102T150405"), base)))
 
 	data, err := io.ReadAll(io.LimitReader(file, maxUploadBytes))
 	if err != nil {

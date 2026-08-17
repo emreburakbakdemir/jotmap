@@ -284,6 +284,10 @@ export default function App() {
                       }}
                       style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}
                     >
+                      <div style={{ color: t.textMuted, fontSize: 10, lineHeight: 1.5, textAlign: 'left' }}>
+                        Read by the machine running jotmap, not this browser. Absolute,
+                        or relative to the directory the server was started from.
+                      </div>
                       <input
                         type="text"
                         value={initxPathInput}
